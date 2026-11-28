@@ -176,7 +176,9 @@
   table.calc tfoot td{font-weight:700;background:#faf8f2;}
 
   .goalcard{border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px;background:#fcfbf7;}
-  .goalcard .ghead{display:grid;grid-template-columns:1.4fr 1fr 1fr .6fr .6fr .6fr auto;gap:8px;align-items:end;}
+  .goalcard .ghead{display:flex;flex-wrap:wrap;gap:8px;align-items:end;}
+  .goalcard .ghead > div{min-width:0;}
+  .goalcard .ghead input,.goalcard .ghead select{width:100%;box-sizing:border-box;}
   .goalcard .grow-remarks{margin-top:8px;}
   .gcalc{font-size:12.5px;color:var(--forest);background:#fff;border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin:12px 0;}
   .gcalc b{color:var(--copper);}
@@ -456,12 +458,34 @@
 
       <div id="sg-activity" class="sgrp hidden">
       <div class="panel">
-        <h3>Activity — who opened whose plan</h3>
-        <p class="sub">A running record of plans opened and login override uses. Newest first.</p>
+        <h3>Activity — who did what, and when</h3>
+        <p class="sub">Logins, plans opened, PDF downloads, plan exits and override-code uses. Pick a period to see how many times each person logged in and worked.</p>
         <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
-          <input id="actSearch" placeholder="Search person or client" oninput="renderActivity()" style="width:220px;padding:8px 10px;">
+          <select id="actPeriod" onchange="renderActivity()" style="padding:8px 10px;">
+            <option value="1">Today</option>
+            <option value="y">Yesterday</option>
+            <option value="7" selected>Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="0">All time</option>
+          </select>
+          <input id="actSearch" placeholder="Search person or client" oninput="renderActivity()" style="width:200px;padding:8px 10px;">
           <button class="btn ghost small" onclick="loadActivity()">Refresh</button>
+          <button class="btn small" onclick="downloadActivityPdf()" style="background:#0F2C60;">⬇ Download summary (PDF)</button>
         </div>
+        <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:12px;font-size:12.5px;color:#5a6477;">
+          <span style="font-weight:600;">Show in log:</span>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="login" checked onchange="renderActivity()" style="width:auto;">Logins</label>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="open" checked onchange="renderActivity()" style="width:auto;">Plan opens</label>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="download" checked onchange="renderActivity()" style="width:auto;">Downloads</label>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="master" checked onchange="renderActivity()" style="width:auto;">Overrides</label>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="close" checked onchange="renderActivity()" style="width:auto;">Plan closes</label>
+        </div>
+        <h4 style="margin:4px 0 6px;">Summary by person</h4>
+        <div id="activitySummary"></div>
+        <h4 style="margin:16px 0 6px;">PDF downloads <span id="actDlCount" class="muted" style="font-weight:400;"></span></h4>
+        <div id="activityDownloads"></div>
+        <h4 style="margin:16px 0 6px;">Detailed log</h4>
         <div id="activityList"><p class="muted">Loading…</p></div>
       </div>
       </div>
@@ -505,6 +529,9 @@
           <div><label>Team photo</label><input type="file" accept="image/*" id="baTeam" onchange="pickBrand('team',this)"><div id="pvTeam" class="imgprev"></div></div>
         </div>
         <button class="btn" style="margin-top:14px;" onclick="saveBrand()">Save brand assets</button>
+        <h3 style="margin-top:22px;">Report options</h3>
+        <p class="sub">Controls how the generated PDF looks.</p>
+        <label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;"><input type="checkbox" id="brHideCharts" onchange="saveBrand()" style="width:auto;">Hide pie charts in the PDF <span class="muted" style="font-weight:400;">(keeps the figures &amp; percentages, just drops the circle)</span></label>
         <h3 style="margin-top:22px;">Contact &amp; social links (shown in reports)</h3>
         <p class="sub">Optional — whichever you fill will appear on the report's contact page. Phone and email are set here only, so relationship managers cannot change them on a plan.</p>
         <div class="grid3">
@@ -902,7 +929,7 @@ function escapeHtml(s){return (""+(s==null?"":s)).replace(/[&<>"]/g,c=>({ "&":"&
 
 let currentUser=null, profile=null, currentPlanId=null, teamsMap={};
 let currentPlanTeamId=null;   // the branch/team the open plan belongs to
-let BRAND={}, brandDraft={}, photoDraft={};
+let BRAND={}, brandDraft={}, photoDraft={}, HIDE_CHARTS=false;
 let DEFAULT_FUND_TYPE="SIP";
 let DEFAULT_INCOME_FREQ="Monthly";
 let ASSUMP={inflation:6, bands:[{from:0,to:3,rate:7},{from:3,to:10,rate:10},{from:10,to:null,rate:12}]};
@@ -949,7 +976,7 @@ const LISTS = {
     {key:"frequency",label:"Frequency",type:"select",options:["One-time","Monthly","Yearly"],w:"1fr"},
     {key:"remarks",label:"Remarks",type:"text",w:"1.2fr"}]},
   expenses:{container:"expRows",cols:[
-    {key:"head",label:"Head",type:"select",options:["Household","EMI","Rent","Insurance Premium","Education","Medical","Other"],w:"1.2fr"},
+    {key:"head",label:"Head",type:"select",options:["Household","EMI","Rent","Insurance Premium","Education","Medical","Gift","Other"],w:"1.2fr"},
     {key:"amount",label:"Amount",type:"number",w:"1fr"},
     {key:"frequency",label:"Frequency",type:"select",options:["Monthly","Yearly","One-time"],w:"1fr"},
     {key:"remarks",label:"Remarks",type:"text",w:"1.2fr"}]},
@@ -1061,6 +1088,35 @@ function sipRequired(target,years,annualPct){
 }
 function lumpsumRequired(target,years,annualPct){ if(years<=0) return target; return target/Math.pow(1+annualPct/100,years); }
 function sipFutureValue(monthly,years,annualPct){ monthly=Number(monthly)||0; const n=(Number(years)||0)*12, i=(Number(annualPct)||0)/100/12; if(monthly<=0||n<=0) return 0; return i===0? monthly*n : monthly*((Math.pow(1+i,n)-1)/i)*(1+i); }
+
+/* ---------- recurring-withdrawal goals (e.g. vacation ₹3L every year) ----------
+   A corpus is parked in a hybrid fund and a fixed amount is withdrawn each year.
+   Withdrawals are end-of-year; the balance grows at the hybrid return between
+   withdrawals; the withdrawal can stay flat or grow with inflation (g). */
+function recurringCorpusAtStart(W,n,r,g){   // value needed just before the 1st withdrawal
+  W=Number(W)||0; n=Number(n)||0; const R=1+(Number(r)||0)/100, G=1+(Number(g)||0)/100;
+  if(W<=0||n<=0) return 0;
+  if(Math.abs(R-G)<1e-9) return (W/R)*n;
+  return (W/R)*(1-Math.pow(G/R,n))/(1-G/R);
+}
+function recurringCorpusNow(W,n,r,g,startAfter){   // lumpsum to park today
+  const S=recurringCorpusAtStart(W,n,r,g); const lead=Math.max(1,Number(startAfter)||1);
+  return S/Math.pow(1+(Number(r)||0)/100, lead-1);
+}
+function recurringSchedule(W,n,r,g,startAfter){
+  const rows=[]; let bal=recurringCorpusAtStart(W,n,r,g);
+  const R=1+(Number(r)||0)/100, G=1+(Number(g)||0)/100, base=Math.max(1,Number(startAfter)||1);
+  n=Number(n)||0;
+  for(let k=1;k<=n;k++){ const open=bal, grown=open*R, wd=(Number(W)||0)*Math.pow(G,k-1); let close=grown-wd;
+    rows.push({year:(base-1)+k, open:open, growth:grown-open, withdraw:wd, close:Math.max(0,close)}); bal=close<0?0:close; }
+  return rows;
+}
+function recurringYearsLast(P,W,r,g){   // how long a parked amount lasts
+  P=Number(P)||0; W=Number(W)||0; if(W<=0||P<=0) return 0;
+  const R=1+(Number(r)||0)/100, G=1+(Number(g)||0)/100; let bal=P,k=0;
+  while(k<120){ const grown=bal*R, wd=W*Math.pow(G,k); if(grown>=wd){ bal=grown-wd; k++; if(bal<=0) break; } else { k+=grown/wd; break; } }
+  return Math.round(k*10)/10;
+}
 function freqTotals(list){
   let once=0,month=0,year=0;
   list.forEach(r=>{ const a=Number(r.amount)||0;
@@ -1171,15 +1227,21 @@ function addFund(btn,f){ btn.previousElementSibling.appendChild(buildFundRow(f))
 function buildGoalCard(g){
   g=g||{};
   const card=document.createElement("div"); card.className="goalcard";
+  const rec=(g.goalMode==="recurring");
   card.innerHTML=`
     <div class="ghead">
-      <div><label>Goal name</label><input class="gf" data-key="name" list="goalNameList" value="${escapeHtml(g.name||"")}" placeholder="pick or type"></div>
-      <div><label>For</label><input class="gf" data-key="forMember" list="familyNameList" value="${escapeHtml(g.forMember||"")}" placeholder="Self / member"></div>
-      <div><label>Present cost</label><input class="gf" data-key="presentCost" type="number" value="${g.presentCost||""}" placeholder="1000000"></div>
-      <div><label>Years</label><input class="gf" data-key="years" type="number" value="${g.years||""}" placeholder="5"></div>
-      <div><label>Infl %</label><input class="gf" data-key="inflation" type="number" value="${g.inflation!=null?g.inflation:6}"></div>
-      <div><label>Return %</label><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><input class="gf" data-key="returnRate" type="number" min="5" max="12" step="0.1" ${g.manualRoi?"":"readonly"} title="Tick 'edit' to set manually (5–12%)" style="background:${g.manualRoi?"#fff":"#eef2fa"};flex:1 1 72px;min-width:72px;" value="${g.returnRate!=null?g.returnRate:""}"><label style="font-size:11px;white-space:nowrap;display:flex;align-items:center;gap:3px;"><input type="checkbox" class="gf" data-key="manualRoi" ${g.manualRoi?"checked":""} onchange="toggleGoalRoi(this)" style="width:auto;">edit</label></div></div>
-      <div><button class="btn danger small" onclick="this.closest('.goalcard').remove();recalc();">Remove</button></div>
+      <div style="flex:1 1 150px;"><label>Goal name</label><input class="gf" data-key="name" list="goalNameList" value="${escapeHtml(g.name||"")}" placeholder="pick or type"></div>
+      <div style="flex:1 1 105px;"><label>For</label><input class="gf" data-key="forMember" list="familyNameList" value="${escapeHtml(g.forMember||"")}" placeholder="Self / member"></div>
+      <div style="flex:0 0 auto;"><label style="font-size:11px;">&nbsp;</label><label title="Withdraw a fixed amount every year from a parked corpus" style="display:flex;align-items:center;gap:5px;height:38px;font-size:12px;white-space:nowrap;cursor:pointer;background:#f3f6fc;border:1px solid #d9e1f0;border-radius:7px;padding:0 9px;"><input type="checkbox" ${rec?"checked":""} onchange="toggleGoalMode(this)" style="width:auto;">Recurring</label><input type="hidden" class="gf" data-key="goalMode" value="${rec?"recurring":"onetime"}"></div>
+      <div class="gcol-onetime" style="flex:0 0 118px;${rec?'display:none;':''}"><label>Present cost</label><input class="gf" data-key="presentCost" type="number" value="${g.presentCost||""}" placeholder="1000000"></div>
+      <div class="gcol-onetime" style="flex:0 0 56px;${rec?'display:none;':''}"><label>Years</label><input class="gf" data-key="years" type="number" value="${g.years||""}" placeholder="5"></div>
+      <div class="gcol-rec" style="flex:0 0 118px;${rec?'':'display:none;'}"><label>Withdraw / yr</label><input class="gf" data-key="annualAmount" type="number" value="${g.annualAmount||""}" placeholder="300000"></div>
+      <div class="gcol-rec" style="flex:0 0 66px;${rec?'':'display:none;'}"><label>For (yrs)</label><input class="gf" data-key="recYears" type="number" value="${g.recYears||""}" placeholder="10"></div>
+      <div class="gcol-rec" style="flex:0 0 70px;${rec?'':'display:none;'}"><label>First aft.</label><input class="gf" data-key="startAfter" type="number" value="${g.startAfter!=null?g.startAfter:1}" placeholder="1"></div>
+      <div class="gcol-rec" style="flex:0 0 auto;${rec?'':'display:none;'}"><label style="font-size:11px;">Grow?</label><label style="font-size:11px;white-space:nowrap;display:flex;align-items:center;gap:3px;height:38px;"><input type="checkbox" class="gf" data-key="growWithdraw" ${g.growWithdraw?"checked":""} style="width:auto;">by infl%</label></div>
+      <div style="flex:0 0 56px;"><label>Infl %</label><input class="gf" data-key="inflation" type="number" value="${g.inflation!=null?g.inflation:6}"></div>
+      <div style="flex:0 0 118px;"><label>Return %</label><div style="display:flex;align-items:center;gap:5px;"><input class="gf" data-key="returnRate" type="number" min="5" max="12" step="0.1" ${g.manualRoi?"":"readonly"} title="Tick 'edit' to set manually (5–12%)" style="background:${g.manualRoi?"#fff":"#eef2fa"};flex:0 0 58px;" value="${g.returnRate!=null?g.returnRate:""}"><label style="font-size:11px;white-space:nowrap;display:flex;align-items:center;gap:3px;"><input type="checkbox" class="gf" data-key="manualRoi" ${g.manualRoi?"checked":""} onchange="toggleGoalRoi(this)" style="width:auto;">edit</label></div></div>
+      <div style="flex:0 0 auto;margin-left:auto;"><label style="font-size:11px;">&nbsp;</label><button class="btn danger small" onclick="this.closest('.goalcard').remove();recalc();" style="height:38px;">Remove</button></div>
     </div>
     <div class="grow-remarks"><input class="gf" data-key="remarks" value="${escapeHtml(g.remarks||"")}" placeholder="Remarks (e.g. spread over 2 years)"></div>
     <div class="gcalc"></div>
@@ -1198,6 +1260,15 @@ function toggleGoalRoi(cb){
   if(rr){ rr.readOnly=!cb.checked; rr.style.background=cb.checked?"#fff":"#eef2fa"; if(cb.checked && !(Number(rr.value)>0)) rr.value=bandRate(Number(card.querySelector('[data-key="years"]').value)||0); }
   recalc();
 }
+function toggleGoalMode(el){
+  const card=el.closest(".goalcard");
+  const rec = el.type==="checkbox" ? el.checked : (el.value==="recurring");
+  const hid=card.querySelector('input[data-key="goalMode"]'); if(hid) hid.value=rec?"recurring":"onetime";
+  card.querySelectorAll(".gcol-onetime").forEach(e=>e.style.display=rec?"none":"");
+  card.querySelectorAll(".gcol-rec").forEach(e=>e.style.display=rec?"":"none");
+  const ttl=card.querySelector(".fundttl"); if(ttl) ttl.textContent=rec?"Corpus to park for this goal (use Lumpsum)":"Fund allocation for this goal";
+  recalc();
+}
 function collectGoals(){
   return [...document.querySelectorAll("#goalCards .goalcard")].map(card=>{
     const o={funds:[]};
@@ -1210,24 +1281,51 @@ function collectGoals(){
       if(fo.fundName||fo.amount) o.funds.push(fo);
     });
     return o;
-  }).filter(g=>g.name||g.presentCost);
+  }).filter(g=>g.name||g.presentCost||g.annualAmount);
 }
 function recalcGoals(){
   document.querySelectorAll("#goalCards .goalcard").forEach(card=>{
     const gf={}; card.querySelectorAll(":scope > .ghead .gf").forEach(f=>gf[f.dataset.key]=(f.type==="checkbox")?f.checked:f.value);
-    const pc=Number(gf.presentCost)||0, yrs=Number(gf.years)||0, infl=Number(gf.inflation)||0;
-    const rrEl=card.querySelector('[data-key="returnRate"]');
-    let ret;
-    if(gf.manualRoi){ ret=Number(gf.returnRate); if(!(ret>0)) ret=bandRate(yrs); ret=Math.min(12,Math.max(5,ret)); }
-    else { ret=bandRate(yrs); if(rrEl) rrEl.value=ret; }   // auto only when not manual
-    const fv=futureValue(pc,yrs,infl), reqSip=sipRequired(fv,yrs,ret), reqLump=lumpsumRequired(fv,yrs,ret);
-    card.querySelector(".gcalc").innerHTML=`Future cost: <b>${fmt(fv)}</b> &nbsp;·&nbsp; Required monthly SIP: <b>${fmt(reqSip)}</b> &nbsp;·&nbsp; OR one-time lumpsum: <b>${fmt(reqLump)}</b>`;
+    const infl=Number(gf.inflation)||0;
     let aSip=0,aLump=0;
     card.querySelectorAll(".fundrow").forEach(row=>{
       const amt=Number(row.querySelector('[data-key="amount"]').value)||0;
       const type=row.querySelector('[data-key="type"]').value;
       if(type==="SIP") aSip+=amt; else aLump+=amt;
     });
+    const rrEl=card.querySelector('[data-key="returnRate"]');
+
+    if(gf.goalMode==="recurring"){
+      const W=Number(gf.annualAmount)||0, n=Number(gf.recYears)||0, startAfter=Math.max(1,Number(gf.startAfter)||1);
+      const g=gf.growWithdraw?infl:0, spanYrs=startAfter-1+n;
+      let ret; if(gf.manualRoi){ ret=Number(gf.returnRate); if(!(ret>0)) ret=bandRate(spanYrs); ret=Math.min(12,Math.max(5,ret)); } else { ret=bandRate(spanYrs); if(rrEl) rrEl.value=ret; }
+      const cnow=recurringCorpusNow(W,n,ret,g,startAfter), cstart=recurringCorpusAtStart(W,n,ret,g);
+      const sipAlt=sipRequired(cstart,startAfter,ret);
+      const sched=recurringSchedule(W,n,ret,g,startAfter);
+      let head=`Keep <b>${fmt(cnow)}</b> parked for this goal &nbsp;·&nbsp; withdraw <b>${fmt(W)}</b>/year for <b>${n||0}</b> years${g?` (growing ${infl}% a year)`:" (flat)"}${startAfter>1?`, first after ${startAfter} yrs`:""}.`;
+      if(W>0&&n>0) head+=`<br><span class="muted">Or build this corpus with about <b>${fmt(sipAlt)}</b>/month SIP for ${startAfter} year${startAfter>1?"s":""}, then start withdrawing.</span>`;
+      const rowsHtml=sched.map(s=>`<tr><td>Yr ${s.year}</td><td>${fmt(s.open)}</td><td>+${fmt(s.growth)}</td><td>−${fmt(s.withdraw)}</td><td>${fmt(s.close)}</td></tr>`).join("");
+      const schedHtml=(W>0&&n>0)?`<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12px;color:#0F2C60;">Year-by-year drawdown</summary><table class="data" style="margin-top:6px;"><thead><tr><th>Year</th><th>Opening</th><th>Growth</th><th>Withdraw</th><th>Closing</th></tr></thead><tbody>${rowsHtml}</tbody></table></details>`:"";
+      card.querySelector(".gcalc").innerHTML=head+schedHtml;
+      // allocation check: parked lumpsum → how many years it lasts
+      let note;
+      if(!aLump && !aSip){ note=`<span class="muted">No corpus parked yet. Add a fund (Lumpsum) of about ${fmt(cnow)}.</span>`; }
+      else {
+        const parked=aLump||0, lasts=recurringYearsLast(parked,W,ret,g), met=parked>=cnow*0.99;
+        note=`Parked <b>${fmt(parked)} lumpsum</b>${aSip?` (+ ${fmt(aSip)}/m SIP)`:""} → funds <b>${lasts} years</b> of ₹${fmt(W).replace(/^₹/,"")} withdrawals (need ${n}). `+
+          (met?`<span class="ok">on track ✓</span>`:`<span class="warn">short by ${fmt(Math.max(0,cnow-parked))} vs the ${fmt(cnow)} needed</span>`);
+      }
+      card.querySelector(".allocsum").innerHTML=note;
+      return;
+    }
+
+    // ---- one-time goal (original) ----
+    const pc=Number(gf.presentCost)||0, yrs=Number(gf.years)||0;
+    let ret;
+    if(gf.manualRoi){ ret=Number(gf.returnRate); if(!(ret>0)) ret=bandRate(yrs); ret=Math.min(12,Math.max(5,ret)); }
+    else { ret=bandRate(yrs); if(rrEl) rrEl.value=ret; }   // auto only when not manual
+    const fv=futureValue(pc,yrs,infl), reqSip=sipRequired(fv,yrs,ret), reqLump=lumpsumRequired(fv,yrs,ret);
+    card.querySelector(".gcalc").innerHTML=`Future cost: <b>${fmt(fv)}</b> &nbsp;·&nbsp; Required monthly SIP: <b>${fmt(reqSip)}</b> &nbsp;·&nbsp; OR one-time lumpsum: <b>${fmt(reqLump)}</b>`;
     const fvLump=aLump*Math.pow(1+ret/100,yrs);              // what the lumpsum grows to
     const fvSip=sipFutureValue(aSip,yrs,ret);                // what the SIP grows to
     const remaining=Math.max(0,fv-fvLump);
@@ -1376,10 +1474,16 @@ function aiClientFinancials(p){
 }
 function aiGoalsSummary(){
   return collectGoals().map(g=>{
+    if(g.goalMode==="recurring"){
+      const W=Number(g.annualAmount)||0, n=Number(g.recYears)||0, startAfter=Math.max(1,Number(g.startAfter)||1);
+      const gr=g.growWithdraw?(g.inflation!=null?Number(g.inflation):6):0, spanYrs=startAfter-1+n;
+      const r=(g.manualRoi && Number(g.returnRate)>0)?Math.min(12,Math.max(5,Number(g.returnRate))):bandRate(spanYrs);
+      return { name:g.name, forMember:g.forMember, type:"recurring", annualWithdrawal:W, years:n, startAfterYears:startAfter, growsWithInflation:!!g.growWithdraw, expectedReturn:r, corpusToPark:Math.round(recurringCorpusNow(W,n,r,gr,startAfter)) };
+    }
     const yrs=Number(g.years)||0;
     const r=(g.manualRoi && Number(g.returnRate)>0)?Math.min(12,Math.max(5,Number(g.returnRate))):bandRate(yrs);
     const infl=(g.inflation!=null?Number(g.inflation):6), fv=futureValue(Number(g.presentCost)||0,yrs,infl);
-    return { name:g.name, forMember:g.forMember, years:yrs, presentCost:Number(g.presentCost)||0, futureValue:Math.round(fv), requiredMonthlySip:Math.round(sipRequired(fv,yrs,r)), requiredLumpsum:Math.round(lumpsumRequired(fv,yrs,r)) };
+    return { name:g.name, forMember:g.forMember, type:"onetime", years:yrs, presentCost:Number(g.presentCost)||0, futureValue:Math.round(fv), requiredMonthlySip:Math.round(sipRequired(fv,yrs,r)), requiredLumpsum:Math.round(lumpsumRequired(fv,yrs,r)) };
   });
 }
 function aiPlanContext(){
@@ -1457,10 +1561,22 @@ function planFindings(){
   cards.forEach((card,i)=>{
     const gf={}; card.querySelectorAll(":scope > .ghead .gf").forEach(f=>gf[f.dataset.key]=(f.type==="checkbox")?f.checked:f.value);
     const name=((gf.name||"").trim())||("Goal "+(i+1));
+    if(!(gf.name||"").trim()) add("warn","Goal #"+(i+1)+" has no name.");
+    if(gf.goalMode==="recurring"){
+      const W=Number(gf.annualAmount)||0, n=Number(gf.recYears)||0, startAfter=Math.max(1,Number(gf.startAfter)||1);
+      const gr=gf.growWithdraw?((gf.inflation!=null&&gf.inflation!=="")?Number(gf.inflation):6):0, spanYrs=startAfter-1+n;
+      let rret; if(gf.manualRoi){ rret=Number(gf.returnRate); if(!(rret>0)) rret=bandRate(spanYrs); rret=Math.min(12,Math.max(5,rret)); } else rret=bandRate(spanYrs);
+      if(W<=0){ add("warn","Recurring goal '"+name+"' has no yearly withdrawal amount."); return; }
+      if(n<=0){ add("warn","Recurring goal '"+name+"' has no number of years set."); return; }
+      const cnow=recurringCorpusNow(W,n,rret,gr,startAfter);
+      let aLr=0; card.querySelectorAll(".fundrow").forEach(row=>{ if(row.querySelector('[data-key="type"]').value!=="SIP") aLr+=Number(row.querySelector('[data-key="amount"]').value)||0; });
+      if(aLr<=0){ add("error","Recurring goal '"+name+"': no corpus parked — allocate about "+fmt(cnow)+" to a fund (Lumpsum)."); return; }
+      if(aLr < cnow*0.99){ const lasts=recurringYearsLast(aLr,W,rret,gr); add("error","Recurring goal '"+name+"': parked "+fmt(aLr)+" lasts about "+lasts+" years but needs "+n+" — short "+fmt(Math.max(0,cnow-aLr))+"."); }
+      return;
+    }
     const pc=Number(gf.presentCost)||0, yrs=Number(gf.years)||0;
     let ret; if(gf.manualRoi){ ret=Number(gf.returnRate); if(!(ret>0)) ret=bandRate(yrs); ret=Math.min(12,Math.max(5,ret)); } else ret=bandRate(yrs);
     const infl=(gf.inflation!=null&&gf.inflation!=="")?Number(gf.inflation):6;
-    if(!(gf.name||"").trim()) add("warn","Goal #"+(i+1)+" has no name.");
     if(pc<=0){ add("warn","Goal '"+name+"' has no cost amount."); return; }
     if(yrs<=0) add("warn","Goal '"+name+"' has no time horizon (0 years) — set the years unless it's needed right now.");
     let aSip=0,aLump=0;
@@ -1942,7 +2058,7 @@ function verifyOtpGate(){
   }
 }
 function showOnly(w){ ["loadingNotice","pendingNotice","otpGate","appMain"].forEach(x=>$(x).classList.add("hidden")); $(w).classList.remove("hidden"); }
-function showApp(){ showOnly("appMain"); switchTab("dashView"); applyAccessUI(); loadPlans(); loadBrand(); loadAssumptions(); loadFundMaster(); loadAI(); if(profile.role==="admin"){ loadUsers(); loadBackupInfo(); } }
+function showApp(){ showOnly("appMain"); switchTab("dashView"); applyAccessUI(); logActivity("login","",""); loadPlans(); loadBrand(); loadAssumptions(); loadFundMaster(); loadAI(); if(profile.role==="admin"){ loadUsers(); loadBackupInfo(); } }
 
 /* Calculators open on the public website, in a new tab. No login needed.
    Change this one line if the page ever moves. */
@@ -2208,7 +2324,7 @@ function switchTab(view){
   $(view).classList.remove("hidden");
   document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
 }
-function backToDash(){ switchTab("dashView"); loadPlans(); }
+function backToDash(){ if(currentPlanId) logActivity("close", currentPlanId, currentClientName()); switchTab("dashView"); loadPlans(); }
 function backToEditor(){ switchTab("editorView"); }
 function teamName(id){ return id?(teamsMap[id]||id):""; }
 function loadTeams(){ return db.collection("teams").get().then(s=>{ teamsMap={}; s.forEach(d=>teamsMap[d.id]=d.data().name); }).catch(()=>{teamsMap={};}); }
@@ -2409,27 +2525,103 @@ function logActivity(action, planId, clientName){
     });
   }catch(e){}
 }
+function currentClientName(){ try{ return [$("firstName").value,$("lastName").value].filter(Boolean).join(" ").trim(); }catch(e){ return ""; } }
 let activityCache=[];
 function loadActivity(){
   const el=$("activityList"); if(!el) return; el.innerHTML='<p class="muted">Loading…</p>';
-  db.collection("activity").orderBy("at","desc").limit(300).get()
+  db.collection("activity").orderBy("at","desc").limit(1000).get()
     .then(snap=>{ activityCache=[]; snap.forEach(d=>activityCache.push(d.data())); renderActivity(); })
     .catch(e=>{ el.innerHTML='<p class="muted">Couldn\'t load activity: '+escapeHtml(e.message)+'</p>'; });
 }
+function actTime(a){ try{ return (a.at&&a.at.toDate)?a.at.toDate().getTime():Date.now(); }catch(e){ return Date.now(); } }
 function actWhen(ts){ try{ const d=ts&&ts.toDate?ts.toDate():null; return d?d.toLocaleString("en-IN"):"—"; }catch(e){ return "—"; } }
+function actRange(){ const v=$("actPeriod")?$("actPeriod").value:"7";
+  if(v==="0") return {from:0, to:Infinity};
+  if(v==="1"){ const d=new Date(); d.setHours(0,0,0,0); return {from:d.getTime(), to:Infinity}; }
+  if(v==="y"){ const t=new Date(); t.setHours(0,0,0,0); const yfrom=t.getTime()-86400000; return {from:yfrom, to:t.getTime()}; }
+  return {from:Date.now()-Number(v)*86400000, to:Infinity};
+}
+const ACT_LABEL={login:"Logged in", open:"Opened plan", download:"Downloaded PDF", close:"Closed plan", master:"Used override code", save:"Saved plan"};
+async function downloadActivityPdf(){
+  const JS=(window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;
+  if(typeof html2canvas==="undefined"||!JS){ toast("PDF library didn't load — check your connection."); return; }
+  renderActivity();
+  const periodLabel=($("actPeriod")&&$("actPeriod").selectedOptions[0])?$("actPeriod").selectedOptions[0].textContent:"";
+  const logo=safeLogo(BRAND&&BRAND.logo);
+  const holder=document.createElement("div");
+  holder.style.cssText="position:fixed;left:-10000px;top:0;width:820px;background:#fff;padding:26px;font-family:Arial,sans-serif;color:#141821;";
+  holder.innerHTML=`
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #E8551F;padding-bottom:12px;margin-bottom:16px;">
+      <div><div style="font-size:23px;font-weight:800;color:#0F2C60;">Activity Summary</div>
+        <div style="color:#5a6477;font-size:13px;margin-top:3px;">Period: <b>${escapeHtml(periodLabel)}</b> &nbsp;·&nbsp; Generated ${new Date().toLocaleString("en-IN")}</div></div>
+      ${logo?`<img src="${logo}" style="max-height:46px;max-width:200px;">`:`<div style="font-size:18px;font-weight:800;color:#0F2C60;">wallet<span style="color:#E8551F;">4</span>wealth</div>`}
+    </div>
+    <h3 style="color:#0F2C60;margin:0 0 8px;">Summary by person</h3>${($("activitySummary")||{}).innerHTML||""}
+    <h3 style="color:#0F2C60;margin:18px 0 8px;">PDF downloads</h3>${($("activityDownloads")||{}).innerHTML||""}
+    <div style="margin-top:22px;color:#8a94a6;font-size:11px;">Wallet4Wealth FP Portal · confidential — for internal use.</div>`;
+  document.body.appendChild(holder);
+  holder.querySelectorAll("table").forEach(t=>{ t.style.width="100%"; t.style.borderCollapse="collapse"; t.style.fontSize="12px"; t.style.margin="0"; });
+  holder.querySelectorAll("th,td").forEach(c=>{ c.style.border="1px solid #dde3ec"; c.style.padding="6px 8px"; c.style.textAlign="left"; c.style.verticalAlign="top"; });
+  holder.querySelectorAll("th").forEach(c=>{ c.style.background="#0F2C60"; c.style.color="#fff"; c.style.fontWeight="700"; });
+  try{
+    const canvas=await html2canvas(holder,{scale:2,backgroundColor:"#ffffff",logging:false});
+    const pdf=new JS({unit:"pt",format:"a4",orientation:"portrait"});
+    const pw=pdf.internal.pageSize.getWidth(), ph=pdf.internal.pageSize.getHeight();
+    const pageSrcH=Math.floor(canvas.width*(ph/pw));   // source px that fit one page
+    let y=0, first=true;
+    while(y<canvas.height){
+      const h=Math.min(pageSrcH,canvas.height-y);
+      const slice=document.createElement("canvas"); slice.width=canvas.width; slice.height=h;
+      slice.getContext("2d").drawImage(canvas,0,y,canvas.width,h,0,0,canvas.width,h);
+      if(!first) pdf.addPage();
+      pdf.addImage(slice.toDataURL("image/jpeg",0.95),"JPEG",0,0,pw,pw*h/canvas.width,undefined,"FAST");
+      y+=h; first=false;
+    }
+    const tag=(periodLabel||"").replace(/[^a-z0-9]+/gi,"_");
+    pdf.save("W4W_activity_summary_"+tag+".pdf");
+  }catch(e){ toast("PDF failed: "+((e&&e.message)||"try again")); }
+  document.body.removeChild(holder);
+}
 function renderActivity(){
-  const el=$("activityList"); if(!el) return;
+  const listEl=$("activityList"), sumEl=$("activitySummary"); if(!listEl) return;
   const term=($("actSearch")?$("actSearch").value:"").trim().toLowerCase();
-  let items=activityCache;
-  if(term) items=items.filter(a=>((a.byName||"")+" "+(a.byEmail||"")+" "+(a.client||"")).toLowerCase().includes(term));
-  if(!items.length){ el.innerHTML='<div class="empty">No activity yet.</div>'; return; }
-  const label={open:"Opened plan", master:"Used override code", save:"Saved plan"};
-  const rows=items.map(a=>`<tr>
-    <td style="white-space:nowrap;">${escapeHtml(actWhen(a.at))}</td>
-    <td><b>${escapeHtml(a.byName||a.byEmail||"—")}</b><br><span class="muted" style="font-size:11px;">${escapeHtml(a.byEmail||"")}</span></td>
-    <td>${escapeHtml(label[a.action]||a.action||"—")}</td>
-    <td>${escapeHtml(a.client||"—")}</td></tr>`).join("");
-  el.innerHTML=`<table class="calc"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Client</th></tr></thead><tbody>${rows}</tbody></table>`;
+  const rg=actRange();
+  const inPeriod=activityCache.filter(a=>{ const tm=actTime(a); return tm>=rg.from && tm<rg.to; });
+  // ---- per-person summary ----
+  const by={};
+  inPeriod.forEach(a=>{ const k=(a.byEmail||a.byName||"—").toLowerCase();
+    if(!by[k]) by[k]={name:a.byName||a.byEmail||"—", email:a.byEmail||"", login:0, open:0, download:0, master:0, close:0, last:0};
+    const o=by[k]; if(o[a.action]!=null) o[a.action]++; const tm=actTime(a); if(tm>o.last) o.last=tm;
+  });
+  const people=Object.values(by).sort((x,y)=>y.last-x.last);
+  if(sumEl){
+    sumEl.innerHTML = people.length
+      ? `<table class="calc"><thead><tr><th>Person</th><th style="text-align:center;">Logins</th><th style="text-align:center;">Plans opened</th><th style="text-align:center;">Downloads</th><th style="text-align:center;">Overrides</th><th>Last active</th></tr></thead><tbody>`+
+        people.map(p=>`<tr><td><b>${escapeHtml(p.name)}</b><br><span class="muted" style="font-size:11px;">${escapeHtml(p.email)}</span></td><td style="text-align:center;font-weight:700;">${p.login}</td><td style="text-align:center;">${p.open}</td><td style="text-align:center;">${p.download}</td><td style="text-align:center;${p.master?"color:#C0392B;font-weight:700;":""}">${p.master}</td><td style="white-space:nowrap;">${p.last?new Date(p.last).toLocaleString("en-IN"):"—"}</td></tr>`).join("")+
+        `</tbody></table>`
+      : `<div class="empty">No activity in this period.</div>`;
+  }
+  // ---- PDF download summary ----
+  const dlEl=$("activityDownloads"), dlCnt=$("actDlCount");
+  if(dlEl){
+    const dls=inPeriod.filter(a=>a.action==="download");
+    if(dlCnt) dlCnt.textContent=dls.length?("· "+dls.length+" download"+(dls.length>1?"s":"")):"";
+    dlEl.innerHTML = dls.length
+      ? `<table class="calc"><thead><tr><th>When</th><th>Who</th><th>Client plan</th></tr></thead><tbody>`+
+        dls.map(a=>`<tr><td style="white-space:nowrap;">${escapeHtml(actWhen(a.at))}</td><td>${escapeHtml(a.byName||a.byEmail||"—")}</td><td>${escapeHtml(a.client||"—")}</td></tr>`).join("")+
+        `</tbody></table>`
+      : `<div class="empty">No PDF downloads in this period.</div>`;
+  }
+  // ---- detailed log ----
+  let det=inPeriod;
+  const allowed=new Set(Array.from(document.querySelectorAll(".actFilter:checked")).map(c=>c.value));
+  if(document.querySelector(".actFilter")) det=det.filter(a=>allowed.has(a.action)||(a.action==="save"&&allowed.has("open")));
+  if(term) det=det.filter(a=>((a.byName||"")+" "+(a.byEmail||"")+" "+(a.client||"")).toLowerCase().includes(term));
+  listEl.innerHTML = det.length
+    ? `<table class="calc"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Client</th></tr></thead><tbody>`+
+      det.map(a=>`<tr><td style="white-space:nowrap;">${escapeHtml(actWhen(a.at))}</td><td><b>${escapeHtml(a.byName||a.byEmail||"—")}</b><br><span class="muted" style="font-size:11px;">${escapeHtml(a.byEmail||"")}</span></td><td>${escapeHtml(ACT_LABEL[a.action]||a.action||"—")}</td><td>${escapeHtml(a.client||"—")}</td></tr>`).join("")+
+      `</tbody></table>`
+    : `<div class="empty">No activity in this period.</div>`;
 }
 
 /* ---------- access flags (admin-controlled) ---------- */
@@ -2973,8 +3165,10 @@ const CONTACT_KEYS=["website","youtube","facebook","whatsapp","android","ios","p
 function loadBrand(){
   db.collection("settings").doc("brand").get().then(doc=>{
     BRAND=doc.exists?doc.data():{}; brandDraft={...BRAND};
+    HIDE_CHARTS=!!BRAND.hideCharts;
     Object.keys(PV).forEach(k=>{ if(BRAND[k]&&$(PV[k])) $(PV[k]).innerHTML=`<img src="${BRAND[k]}">`; });
     CONTACT_KEYS.forEach(k=>{ if($("bc_"+k)&&BRAND[k]!=null) $("bc_"+k).value=BRAND[k]; });
+    if($("brHideCharts")) $("brHideCharts").checked=HIDE_CHARTS;
     applyBrandChrome();
   }).catch(()=>{ BRAND={}; });
 }
@@ -3010,8 +3204,9 @@ function saveAssumptions(){
 }
 function saveBrand(){
   CONTACT_KEYS.forEach(k=>{ const el=$("bc_"+k); if(el) brandDraft[k]=el.value.trim(); });
+  if($("brHideCharts")) brandDraft.hideCharts=$("brHideCharts").checked;
   db.collection("settings").doc("brand").set(brandDraft,{merge:true})
-    .then(()=>{ BRAND={...BRAND,...brandDraft}; toast("Saved."); })
+    .then(()=>{ BRAND={...BRAND,...brandDraft}; HIDE_CHARTS=!!BRAND.hideCharts; toast("Saved."); })
     .catch(e=>toast("Save failed: "+e.message));
 }
 function pickPlanPhoto(key,input){ const f=input.files[0]; if(!f) return; compressImage(f,800,0.82,"jpeg").then(d=>{ photoDraft[key]=d; $(key==="clientPhoto"?"pvClient":"pvFamily").innerHTML=`<img src="${d}">`; }); }
@@ -3046,6 +3241,7 @@ function pieSVG(items,size){ size=size||150; const tot=items.reduce((s,i)=>s+i.v
 function chartBlock(items){ items=items.filter(i=>i.value>0); const tot=items.reduce((s,i)=>s+i.value,0); if(!tot) return "";
   items.forEach((it,i)=>it.color=CHART_COLORS[i%CHART_COLORS.length]);
   const legend=items.map(i=>`<div style="display:flex;align-items:center;gap:7px;font-size:11.5px;margin:3px 0;"><span style="width:11px;height:11px;background:${i.color};display:inline-block;border-radius:2px;"></span>${escapeHtml(i.label)} — ${fmt(i.value)} (${(i.value/tot*100).toFixed(0)}%)</div>`).join("");
+  if(HIDE_CHARTS) return `<div class="avoid" style="max-width:560px;">${legend}</div>`;   // pie hidden in Branding — keep the breakdown
   return `<div class="chartrow avoid"><div>${pieSVG(items)}</div><div>${legend}</div></div>`;
 }
 function groupSum(list,keyField,valField){ const m={}; list.forEach(r=>{ const k=r[keyField]||"Other"; m[k]=(m[k]||0)+(Number(r[valField])||0); }); return Object.entries(m).map(([label,value])=>({label,value})); }
@@ -3360,6 +3556,7 @@ const LABELS={
     hi:"यह पैसा तुरंत चाहिए, इसलिए इसे बढ़ने का समय नहीं है। मासिक योजना के बजाय पूरी राशि सुरक्षित और आसानी से निकाली जा सकने वाली जगह तैयार रखें।",
     or:"ଏହି ଟଙ୍କା ତୁରନ୍ତ ଦରକାର, ତେଣୁ ବଢ଼ିବାର ସମୟ ନାହିଁ। ମାସିକ ଯୋଜନା ବଦଳରେ ପୂରା ରାଶି ସୁରକ୍ଷିତ ଓ ସହଜରେ ଉଠାଇ ପାରୁଥିବା ଜାଗାରେ ପ୍ରସ୍ତୁତ ରଖନ୍ତୁ।"},
   g_noalloc:{en:"Fund allocation to be advised.",hi:"फंड आवंटन बाद में बताया जाएगा।",or:"ଫଣ୍ଡ ଆବଣ୍ଟନ ପରେ ଜଣାଯିବ।"},
+  g_remarks:{en:"Remarks:",hi:"टिप्पणी:",or:"ମନ୍ତବ୍ୟ:"},
   g_putin:{en:"You are putting in",hi:"आप लगा रहे हैं",or:"ଆପଣ ଲଗାଉଛନ୍ତି"},
   g_asonetime:{en:"as a one-time amount",hi:"एकमुश्त",or:"ଏକାଥରକେ"},
   g_growsto:{en:"grows to",hi:"बढ़कर होगा",or:"ବଢ଼ି ହେବ"},
@@ -3484,6 +3681,28 @@ function buildFullReport(p){
   // goals
   const goalStats=[];
   const goalCards=p.goals.map(g=>{
+    if(g.goalMode==="recurring"){
+      const W=Number(g.annualAmount)||0, n=Number(g.recYears)||0, startAfter=Math.max(1,Number(g.startAfter)||1);
+      const gr=g.growWithdraw?(g.inflation!=null?Number(g.inflation):6):0, spanYrs=startAfter-1+n;
+      const rr=(g.manualRoi && Number(g.returnRate)>0)?Math.min(12,Math.max(5,Number(g.returnRate))):bandRate(spanYrs);
+      const cnow=recurringCorpusNow(W,n,rr,gr,startAfter);
+      const aL=(g.funds||[]).filter(f=>f.type==="Lumpsum").reduce((s,f)=>s+(Number(f.amount)||0),0);
+      const aS=(g.funds||[]).filter(f=>f.type==="SIP").reduce((s,f)=>s+(Number(f.amount)||0),0);
+      const parked=aL, lasts=recurringYearsLast(parked,W,rr,gr);
+      goalStats.push({name:g.name,need:cnow,willHave:parked,isNow:false});
+      const fundsT=(g.funds||[]).map(f=>`<tr><td>${escapeHtml((f.company+" "+f.fundName).trim())}</td><td>${fmt(f.amount)}</td><td>${escapeHtml(f.type)}</td></tr>`).join("");
+      const sched=recurringSchedule(W,n,rr,gr,startAfter);
+      const schedRows=sched.map(s=>`<tr><td>Yr ${s.year}</td><td>${fmt(s.open)}</td><td style="color:#2E9E52;">+${fmt(s.growth)}</td><td style="color:#C0392B;">−${fmt(s.withdraw)}</td><td><b>${fmt(s.close)}</b></td></tr>`).join("");
+      const metNote=parked?(parked>=cnow*0.99?`<span style="color:#2E9E52;font-weight:700;">On track ✓ — the parked corpus funds about ${lasts} years of withdrawals.</span>`:`<span style="color:#C0392B;font-weight:700;">Short — the parked ${fmt(parked)} funds only about ${lasts} years (needs ${n}). Add about ${fmt(Math.max(0,cnow-parked))} more.</span>`):`<span style="color:#7a869a;">No corpus parked yet — allocate about ${fmt(cnow)} to a fund below.</span>`;
+      return `<div class="avoid" style="border:1px solid #DDE3EC;border-left:5px solid #E8551F;border-radius:10px;padding:14px 18px;margin:14px 0;background:#fbfcfe;">
+        <div style="font-size:18px;font-weight:800;color:#0F2C60;">${escapeHtml(g.name)}${g.forMember?` — for ${escapeHtml(g.forMember)}`:""} <span style="font-size:12px;font-weight:700;color:#E8551F;background:#fdeee7;padding:2px 8px;border-radius:20px;">RECURRING</span></div>
+        <p style="font-size:15px;margin:8px 0 4px;"><b>Withdraw every year:</b> <span style="color:#E8551F;font-weight:800;">${fmt(W)}</span> ${gr?`(growing ${g.inflation!=null?g.inflation:6}% a year)`:"(flat)"} &nbsp;·&nbsp; <b>For:</b> ${n} years${startAfter>1?`, first after ${startAfter} years`:""} &nbsp;·&nbsp; <b>Expected return:</b> ${rr}% a year</p>
+        <p style="font-size:15px;margin:0 0 8px;">Keep <b>${fmt(cnow)}</b> parked for this goal and withdraw <b>${fmt(W)}</b> each year. The corpus is drawn down over ${n} years as shown below.</p>
+        ${fundsT?`<table class="data"><thead><tr><th>${t("c_fund")}</th><th>${t("c_amount")}</th><th>${t("c_type")}</th></tr></thead><tbody>${fundsT}</tbody></table>`:""}
+        <p class="kv" style="margin:6px 0;">${metNote}</p>
+        <table class="data"><thead><tr><th>Year</th><th>Opening</th><th>Growth</th><th>Withdrawal</th><th>Closing</th></tr></thead><tbody>${schedRows}</tbody></table>
+        ${g.remarks?`<p class="kv" style="margin:8px 0 0;"><b>Remarks:</b> ${escapeHtml(g.remarks)}</p>`:""}</div>`;
+    }
     const r=(g.manualRoi && Number(g.returnRate)>0) ? Math.min(12,Math.max(5,Number(g.returnRate))) : bandRate(g.years), infl=(g.inflation!=null?Number(g.inflation):6);
     const yrs=Number(g.years)||0;
     const isNow=yrs<=0.1;                       // goal needed now (e.g. emergency fund) — no growth period
@@ -3502,7 +3721,7 @@ function buildFullReport(p){
            <p style="font-size:15px;margin:0 0 8px;">${t("g_nownote")}</p>`
         : `<p style="font-size:15px;margin:8px 0 4px;"><b>${t("g_costtoday")}</b> ${en(fmt(g.presentCost))} &nbsp;·&nbsp; <b>${t("g_yearsleft")}</b> ${en(g.years)} &nbsp;·&nbsp; <b>${t("g_inflation")}</b> ${en(infl+"%")} ${t("g_ayear")} &nbsp;·&nbsp; <b>${t("g_return")}</b> ${en(r+"%")} ${t("g_ayear")} &nbsp;·&nbsp; <b>${t("g_fv")}</b> <span style="color:#E8551F;font-weight:800;">${fmt(fv)}</span></p>
            <p style="font-size:15px;margin:0 0 8px;">${t("g_toreach",{sip:en(fmt(sip)),lump:en(fmt(lump))})}</p>`}
-      ${funds?`<table class="data"><thead><tr><th>${t("c_fund")}</th><th>${t("c_amount")}</th><th>${t("c_type")}</th></tr></thead><tbody>${funds}</tbody></table>`:'<p class="kv">'+t("g_noalloc")+'</p>'}${blended}</div>`;
+      ${funds?`<table class="data"><thead><tr><th>${t("c_fund")}</th><th>${t("c_amount")}</th><th>${t("c_type")}</th></tr></thead><tbody>${funds}</tbody></table>`:'<p class="kv">'+t("g_noalloc")+'</p>'}${blended}${g.remarks?`<p class="kv" style="margin-top:6px;"><b>${t("g_remarks")}</b> ${escapeHtml(g.remarks)}</p>`:""}</div>`;
   });
 
   const pages=[];
@@ -4033,6 +4252,7 @@ async function downloadPDF(){
       pdf.addImage(canvas.toDataURL("image/jpeg",0.95),"JPEG",x,y,w,h,undefined,"FAST");
     }
     pdf.save(name+"_financial_plan.pdf");
+    logActivity("download", currentPlanId||"", currentClientName());
     $("pdfOverlay").classList.add("hidden");
   }catch(e){
     $("pdfOverlay").classList.add("hidden");

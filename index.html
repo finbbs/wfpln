@@ -313,6 +313,31 @@
   .wally-act:hover{background:#eaf0fb;border-color:#0F2C60;}
   .wally-act b{font-size:15px;color:#0F2C60;}
   .wally-act span{font-size:12px;color:#5B6472;}
+  /* ---- Activity screen ---- */
+  .actbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;}
+  .actbar select,.actbar input{width:auto;padding:8px 10px;}
+  .actkpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:4px 0 6px;}
+  .actk{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;}
+  .actk .l{font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.3px;}
+  .actk .v{font-size:22px;font-weight:800;color:var(--forest);margin-top:2px;}
+  .actk.good .v{color:var(--green);} .actk.bad .v{color:var(--danger);} .actk.warm .v{color:var(--gold);}
+  .acth{margin:18px 0 6px;color:var(--forest);}
+  .actscroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}
+  .actscroll table.calc{min-width:640px;}
+  table.calc td.n,table.calc th.n{text-align:center;}
+  table.calc td.z{color:#b8c0cc;}
+  .actfilters{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:12.5px;color:#5a6477;}
+  .actfilters label{display:flex;align-items:center;gap:4px;cursor:pointer;font-weight:500;margin:0;}
+  .actfilters input{width:auto;margin:0;}
+  .actchips{display:flex;flex-wrap:wrap;gap:6px;}
+  .actchips span{background:#FDF1EC;border:1px solid #F6D7C8;color:#7A2E0E;border-radius:16px;padding:5px 11px;font-size:12.5px;}
+  .actchips span i{font-style:normal;color:#9a6a55;font-size:11px;margin-left:4px;}
+  .acttag{display:inline-block;border-radius:10px;padding:2px 8px;font-size:11px;font-weight:700;background:#EEF2F7;color:#3A4655;}
+  .acttag.create{background:#E3F5EC;color:#1E8E5A;} .acttag.open{background:#EEF4FC;color:#1F6FEB;}
+  .acttag.download{background:#FFF3DB;color:#B7791F;} .acttag.present{background:#F3E8FD;color:#6B2FB3;}
+  .acttag.master{background:#FDE8DF;color:#C0392B;}
+  .actsheet{margin-top:22px;border:1px dashed var(--line);border-radius:12px;padding:14px 16px;background:#fafbfd;}
+  @media(max-width:820px){ .actbar select,.actbar input,.actbar button{width:100%;} .actk .v{font-size:19px;} }
 </style>
 </head>
 <body>
@@ -459,34 +484,63 @@
       <div id="sg-activity" class="sgrp hidden">
       <div class="panel">
         <h3>Activity — who did what, and when</h3>
-        <p class="sub">Logins, plans opened, PDF downloads, plan exits and override-code uses. Pick a period to see how many times each person logged in and worked.</p>
-        <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
-          <select id="actPeriod" onchange="renderActivity()" style="padding:8px 10px;">
+        <p class="sub">New client plans, old plans opened, PDF downloads, presentations and logins for every person. Pick a period and a branch.</p>
+        <div class="actbar">
+          <select id="actPeriod" onchange="loadActivity()">
             <option value="1">Today</option>
             <option value="y">Yesterday</option>
-            <option value="7" selected>Last 7 days</option>
+            <option value="7">Last 7 days</option>
+            <option value="m" selected>This month</option>
+            <option value="lm">Last month</option>
             <option value="30">Last 30 days</option>
             <option value="90">Last 90 days</option>
             <option value="0">All time</option>
           </select>
-          <input id="actSearch" placeholder="Search person or client" oninput="renderActivity()" style="width:200px;padding:8px 10px;">
+          <select id="actBranch" onchange="renderActivity()"><option value="">All branches</option></select>
+          <select id="actSort" onchange="renderActivity()">
+            <option value="score">Most active first</option>
+            <option value="create">Most new plans</option>
+            <option value="open">Most old plans opened</option>
+            <option value="download">Most PDF downloads</option>
+            <option value="present">Most presentations</option>
+            <option value="login">Most logins</option>
+            <option value="name">Name A–Z</option>
+          </select>
+          <input id="actSearch" placeholder="Search person or client" oninput="renderActivity()">
           <button class="btn ghost small" onclick="loadActivity()">Refresh</button>
-          <button class="btn small" onclick="downloadActivityPdf()" style="background:#0F2C60;">⬇ Download summary (PDF)</button>
+          <button class="btn small" onclick="downloadActivityPdf()" style="background:#0F2C60;">⬇ Summary PDF</button>
         </div>
-        <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:12px;font-size:12.5px;color:#5a6477;">
-          <span style="font-weight:600;">Show in log:</span>
-          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="login" checked onchange="renderActivity()" style="width:auto;">Logins</label>
-          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="open" checked onchange="renderActivity()" style="width:auto;">Plan opens</label>
-          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="download" checked onchange="renderActivity()" style="width:auto;">Downloads</label>
-          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="master" checked onchange="renderActivity()" style="width:auto;">Overrides</label>
-          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="close" checked onchange="renderActivity()" style="width:auto;">Plan closes</label>
+        <div id="actKpis" class="actkpis"></div>
+        <h4 class="acth">Summary by person</h4>
+        <div id="activitySummary" class="actscroll"></div>
+        <h4 class="acth">By branch</h4>
+        <div id="activityBranches" class="actscroll"></div>
+        <h4 class="acth">Did not use the portal <span id="actIdleCount" class="muted" style="font-weight:400;"></span></h4>
+        <div id="activityIdle"></div>
+        <h4 class="acth">PDF downloads &amp; presentations <span id="actDlCount" class="muted" style="font-weight:400;"></span></h4>
+        <div id="activityDownloads" class="actscroll"></div>
+        <h4 class="acth">Detailed log</h4>
+        <div class="actfilters">
+          <span style="font-weight:600;">Show:</span>
+          <label><input type="checkbox" class="actFilter" value="login" checked onchange="renderActivity()">Logins</label>
+          <label><input type="checkbox" class="actFilter" value="create" checked onchange="renderActivity()">New plans</label>
+          <label><input type="checkbox" class="actFilter" value="open" checked onchange="renderActivity()">Plans opened</label>
+          <label><input type="checkbox" class="actFilter" value="download" checked onchange="renderActivity()">PDF downloads</label>
+          <label><input type="checkbox" class="actFilter" value="present" checked onchange="renderActivity()">Presentations</label>
+          <label><input type="checkbox" class="actFilter" value="close" onchange="renderActivity()">Plan closes</label>
+          <label><input type="checkbox" class="actFilter" value="master" checked onchange="renderActivity()">Overrides</label>
         </div>
-        <h4 style="margin:4px 0 6px;">Summary by person</h4>
-        <div id="activitySummary"></div>
-        <h4 style="margin:16px 0 6px;">PDF downloads <span id="actDlCount" class="muted" style="font-weight:400;"></span></h4>
-        <div id="activityDownloads"></div>
-        <h4 style="margin:16px 0 6px;">Detailed log</h4>
-        <div id="activityList"><p class="muted">Loading…</p></div>
+        <div id="activityList" class="actscroll"><p class="muted">Loading…</p></div>
+        <div class="actsheet">
+          <h4 class="acth" style="margin-top:0;">Google Sheet link (business report dashboard)</h4>
+          <p class="sub" style="margin-bottom:10px;">When a link is saved, every login, new plan, plan opened, PDF download and presentation is sent to the report Google Sheet as it happens. Use <b>Send history</b> to copy older activity — it never creates duplicates, so it is safe to press again.</p>
+          <div class="actbar" style="margin-bottom:0;">
+            <input id="sheetLogUrl" placeholder="https://script.google.com/macros/s/…/exec" style="flex:1;min-width:260px;">
+            <button class="btn small" onclick="saveSheetLogUrl()">Save link</button>
+            <button class="btn gold small" onclick="syncActivityToSheet()">⇪ Send history for this period</button>
+          </div>
+          <div id="sheetSyncMsg" class="muted" style="font-size:12.5px;margin-top:8px;"></div>
+        </div>
       </div>
       </div>
 
@@ -1795,7 +1849,7 @@ function loadProfile(){
     .catch(err=>{ showOnly("pendingNotice"); toast("Couldn't load your account: "+err.message); });
 }
 let SEC={emailOtpEnabled:false, otpUrl:"", idleMinutes:30, dayEndLogout:true, masterCode:"085200"}, MFA_MODE="totp";
-function loadSecurity(){ return db.collection("settings").doc("security").get().then(d=>{ if(d.exists){ const s=d.data(); SEC={emailOtpEnabled:!!s.emailOtpEnabled, otpUrl:s.otpUrl||"", idleMinutes:(s.idleMinutes==null?30:Number(s.idleMinutes)||0), dayEndLogout:(s.dayEndLogout!==false), masterCode:(/^\d{4,8}$/.test(s.masterCode||"")?s.masterCode:"085200")}; } MASTER_OTP=SEC.masterCode||"085200"; if($("secEmailOtp")) $("secEmailOtp").checked=SEC.emailOtpEnabled; if($("secOtpUrl")) $("secOtpUrl").value=SEC.otpUrl; if($("secIdleMin")) $("secIdleMin").value=SEC.idleMinutes; if($("secDayEnd")) $("secDayEnd").checked=SEC.dayEndLogout; if($("secMasterCode")) $("secMasterCode").value=SEC.masterCode; }).catch(()=>{}); }
+function loadSecurity(){ return db.collection("settings").doc("security").get().then(d=>{ if(d.exists){ const s=d.data(); SHEET_LOG_URL=s.sheetLogUrl||""; SEC={emailOtpEnabled:!!s.emailOtpEnabled, otpUrl:s.otpUrl||"", idleMinutes:(s.idleMinutes==null?30:Number(s.idleMinutes)||0), dayEndLogout:(s.dayEndLogout!==false), masterCode:(/^\d{4,8}$/.test(s.masterCode||"")?s.masterCode:"085200")}; } MASTER_OTP=SEC.masterCode||"085200"; if($("secEmailOtp")) $("secEmailOtp").checked=SEC.emailOtpEnabled; if($("secOtpUrl")) $("secOtpUrl").value=SEC.otpUrl; if($("secIdleMin")) $("secIdleMin").value=SEC.idleMinutes; if($("secDayEnd")) $("secDayEnd").checked=SEC.dayEndLogout; if($("secMasterCode")) $("secMasterCode").value=SEC.masterCode; }).catch(()=>{}); }
 function saveMasterCode(){
   const c=($("secMasterCode").value||"").trim();
   if(!/^\d{4,8}$/.test(c)){ toast("Enter a 4–8 digit code."); return; }
@@ -2522,26 +2576,54 @@ function logActivity(action, planId, clientName){
       byUid: currentUser?currentUser.uid:"", byEmail: currentUser?currentUser.email:"",
       byName: (profile&&profile.name)||"", teamId: (profile&&profile.teamId)||null,
       at: firebase.firestore.FieldValue.serverTimestamp()
-    });
+    }).then(ref=>sheetLive(ref.id, action, planId, clientName)).catch(()=>{});
   }catch(e){}
 }
 function currentClientName(){ try{ return [$("firstName").value,$("lastName").value].filter(Boolean).join(" ").trim(); }catch(e){ return ""; } }
-let activityCache=[];
+let activityCache=[], actUsers=[], actPlansNew=[], SHEET_LOG_URL="";
+const SHEET_LOG_KEY="w4w-fp-2026";            // must match LOG_KEY in the FP Logger Apps Script
+/* Loads the period's activity + plans created + all users, then draws the screen */
 function loadActivity(){
   const el=$("activityList"); if(!el) return; el.innerHTML='<p class="muted">Loading…</p>';
-  db.collection("activity").orderBy("at","desc").limit(1000).get()
-    .then(snap=>{ activityCache=[]; snap.forEach(d=>activityCache.push(d.data())); renderActivity(); })
+  if($("sheetLogUrl")) $("sheetLogUrl").value=SHEET_LOG_URL||"";
+  const rg=actRange();
+  let q=db.collection("activity");
+  q=(rg.from>0?q.where("at",">=",new Date(rg.from)):q).orderBy("at","desc").limit(5000);
+  const plansP=(profile&&profile.role==="admin"&&plansCache&&plansCache.length)
+    ? Promise.resolve(plansCache)
+    : (rg.from>0?db.collection("plans").where("createdAt",">=",new Date(rg.from)):db.collection("plans")).get()
+        .then(snap=>{ const out=[]; snap.forEach(d=>out.push({id:d.id,data:d.data()})); return out; });
+  Promise.all([q.get(), db.collection("users").get().catch(()=>null), plansP.catch(()=>[]), loadTeams()])
+    .then(([snap,usnap,plans])=>{
+      activityCache=[]; snap.forEach(d=>{ const x=d.data(); x._id=d.id; activityCache.push(x); });
+      actUsers=[]; if(usnap) usnap.forEach(d=>actUsers.push(Object.assign({uid:d.id},d.data())));
+      actPlansNew=(plans||[]).filter(p=>p.data&&p.data.createdAt).map(p=>({
+        _id:"plan_"+p.id, action:"create", planId:p.id,
+        client:p.data.clientName||[p.data.firstName,p.data.lastName].filter(Boolean).join(" "),
+        byEmail:p.data.ownerEmail||"", byName:p.data.rmName||"", teamId:p.data.teamId||null,
+        at:p.data.createdAt, source:p.data.source||"" }));
+      fillActBranches(); renderActivity();
+    })
     .catch(e=>{ el.innerHTML='<p class="muted">Couldn\'t load activity: '+escapeHtml(e.message)+'</p>'; });
 }
-function actTime(a){ try{ return (a.at&&a.at.toDate)?a.at.toDate().getTime():Date.now(); }catch(e){ return Date.now(); } }
-function actWhen(ts){ try{ const d=ts&&ts.toDate?ts.toDate():null; return d?d.toLocaleString("en-IN"):"—"; }catch(e){ return "—"; } }
-function actRange(){ const v=$("actPeriod")?$("actPeriod").value:"7";
-  if(v==="0") return {from:0, to:Infinity};
-  if(v==="1"){ const d=new Date(); d.setHours(0,0,0,0); return {from:d.getTime(), to:Infinity}; }
-  if(v==="y"){ const t=new Date(); t.setHours(0,0,0,0); const yfrom=t.getTime()-86400000; return {from:yfrom, to:t.getTime()}; }
-  return {from:Date.now()-Number(v)*86400000, to:Infinity};
+function fillActBranches(){
+  const sel=$("actBranch"); if(!sel) return; const cur=sel.value;
+  const names=Object.values(teamsMap||{}).filter(Boolean).sort((a,b)=>a.localeCompare(b));
+  sel.innerHTML='<option value="">All branches</option>'+names.concat(["HO / Admin"]).map(n=>`<option${n===cur?" selected":""}>${escapeHtml(n)}</option>`).join("");
 }
-const ACT_LABEL={login:"Logged in", open:"Opened plan", download:"Downloaded PDF", close:"Closed plan", master:"Used override code", save:"Saved plan", present:"Presented plan"};
+function actTime(a){ try{ return (a.at&&a.at.toDate)?a.at.toDate().getTime():(a.at instanceof Date?a.at.getTime():Date.now()); }catch(e){ return Date.now(); } }
+function actWhen(ts){ try{ const d=ts&&ts.toDate?ts.toDate():(ts instanceof Date?ts:null); return d?d.toLocaleString("en-IN"):"—"; }catch(e){ return "—"; } }
+function actRange(){
+  const v=$("actPeriod")?$("actPeriod").value:"m";
+  const t=new Date(); t.setHours(0,0,0,0); const today=t.getTime(), D=86400000;
+  if(v==="0") return {from:0, to:Infinity};
+  if(v==="1") return {from:today, to:Infinity};
+  if(v==="y") return {from:today-D, to:today};
+  if(v==="m") return {from:new Date(t.getFullYear(),t.getMonth(),1).getTime(), to:Infinity};
+  if(v==="lm") return {from:new Date(t.getFullYear(),t.getMonth()-1,1).getTime(), to:new Date(t.getFullYear(),t.getMonth(),1).getTime()};
+  return {from:today-(Number(v)-1)*D, to:Infinity};          // last N days incl. today
+}
+const ACT_LABEL={login:"Logged in", create:"Created new plan", open:"Opened plan", download:"Downloaded PDF", close:"Closed plan", master:"Used override code", save:"Saved plan", present:"Presented plan"};
 async function downloadActivityPdf(){
   const JS=(window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;
   if(typeof html2canvas==="undefined"||!JS){ toast("PDF library didn't load — check your connection."); return; }
@@ -2556,8 +2638,10 @@ async function downloadActivityPdf(){
         <div style="color:#5a6477;font-size:13px;margin-top:3px;">Period: <b>${escapeHtml(periodLabel)}</b> &nbsp;·&nbsp; Generated ${new Date().toLocaleString("en-IN")}</div></div>
       ${logo?`<img src="${logo}" style="max-height:46px;max-width:200px;">`:`<div style="font-size:18px;font-weight:800;color:#0F2C60;">wallet<span style="color:#E8551F;">4</span>wealth</div>`}
     </div>
+    <div class="actkpis" style="margin-bottom:14px;">${($("actKpis")||{}).innerHTML||""}</div>
     <h3 style="color:#0F2C60;margin:0 0 8px;">Summary by person</h3>${($("activitySummary")||{}).innerHTML||""}
-    <h3 style="color:#0F2C60;margin:18px 0 8px;">PDF downloads</h3>${($("activityDownloads")||{}).innerHTML||""}
+    <h3 style="color:#0F2C60;margin:18px 0 8px;">By branch</h3>${($("activityBranches")||{}).innerHTML||""}
+    <h3 style="color:#0F2C60;margin:18px 0 8px;">PDF downloads &amp; presentations</h3>${($("activityDownloads")||{}).innerHTML||""}
     <div style="margin-top:22px;color:#8a94a6;font-size:11px;">Wallet4Wealth FP Portal · confidential — for internal use.</div>`;
   document.body.appendChild(holder);
   holder.querySelectorAll("table").forEach(t=>{ t.style.width="100%"; t.style.borderCollapse="collapse"; t.style.fontSize="12px"; t.style.margin="0"; });
@@ -2585,43 +2669,147 @@ async function downloadActivityPdf(){
 function renderActivity(){
   const listEl=$("activityList"), sumEl=$("activitySummary"); if(!listEl) return;
   const term=($("actSearch")?$("actSearch").value:"").trim().toLowerCase();
+  const brSel=$("actBranch")?$("actBranch").value:"", sortBy=$("actSort")?$("actSort").value:"score";
   const rg=actRange();
-  const inPeriod=activityCache.filter(a=>{ const tm=actTime(a); return tm>=rg.from && tm<rg.to; });
-  // ---- per-person summary ----
-  const by={};
-  inPeriod.forEach(a=>{ const k=(a.byEmail||a.byName||"—").toLowerCase();
-    if(!by[k]) by[k]={name:a.byName||a.byEmail||"—", email:a.byEmail||"", login:0, open:0, download:0, master:0, close:0, last:0};
-    const o=by[k]; if(o[a.action]!=null) o[a.action]++; const tm=actTime(a); if(tm>o.last) o.last=tm;
+  const uMap={}; actUsers.forEach(u=>{ if(u.email) uMap[String(u.email).toLowerCase()]=u; });
+  const userOf=a=>uMap[String(a.byEmail||"").toLowerCase()];
+  const branchOf=a=>{ const u=userOf(a); const t=a.teamId||(u&&u.teamId); return t?(teamName(t)||"—"):"HO / Admin"; };
+  const nameOf=a=>{ const u=userOf(a); return (u&&u.name&&u.name!==u.email)?u.name:(a.byName||a.byEmail||"—"); };
+  const inPeriod=activityCache.concat(actPlansNew).filter(a=>{ const tm=actTime(a); return tm>=rg.from && tm<rg.to && (!brSel||branchOf(a)===brSel); });
+  const N=v=>v?`<td class="n"><b>${v}</b></td>`:'<td class="n z">–</td>';
+
+  // ---- per person ----
+  const by={}, openedAll={};
+  inPeriod.forEach(a=>{
+    const k=String(a.byEmail||a.byName||"—").toLowerCase();
+    if(!by[k]) by[k]={name:nameOf(a), email:a.byEmail||"", branch:branchOf(a), login:0, create:0, open:0, download:0, present:0, master:0, close:0, last:0, plans:{}, days:{}};
+    const o=by[k]; if(o[a.action]!=null) o[a.action]++;
+    if(a.action==="open"&&a.planId){ o.plans[a.planId]=1; openedAll[a.planId]=1; }
+    const tm=actTime(a); if(tm>o.last) o.last=tm; o.days[new Date(tm).toDateString()]=1;
   });
-  const people=Object.values(by).sort((x,y)=>y.last-x.last);
+  let people=Object.values(by).map(o=>Object.assign(o,{uniq:Object.keys(o.plans).length, active:Object.keys(o.days).length,
+    score:o.create*3+o.download*2+o.present*2+o.open+o.login*0.1}));
+  people.sort(sortBy==="name"?(x,y)=>x.name.localeCompare(y.name):(x,y)=>(y[sortBy]-x[sortBy])||(y.score-x.score)||x.name.localeCompare(y.name));
+  const T=f=>people.reduce((s,o)=>s+o[f],0);
+
+  // ---- staff who did not use the portal in this period (admins left out) ----
+  const usedBy={}; people.forEach(o=>{ usedBy[String(o.email).toLowerCase()]=1; });
+  const idle=actUsers.filter(u=>u.role!=="admin" && u.email && !usedBy[String(u.email).toLowerCase()])
+    .map(u=>({name:(u.name&&u.name!==u.email)?u.name:u.email, branch:u.teamId?(teamName(u.teamId)||"—"):"HO / Admin"}))
+    .filter(u=>!brSel||u.branch===brSel).sort((a,b)=>a.branch.localeCompare(b.branch)||a.name.localeCompare(b.name));
+
+  // ---- KPI tiles ----
+  const kp=$("actKpis");
+  if(kp) kp.innerHTML=[["Active users",people.length,""],["Not used",idle.length,"bad"],["Logins",T("login"),""],["New plans",T("create"),"good"],
+      ["Old plans opened",T("open"),""],["Unique plans opened",Object.keys(openedAll).length,""],["PDF downloads",T("download"),"warm"],["Presentations",T("present"),""]]
+    .map(([l,v,c])=>`<div class="actk ${c}"><div class="l">${l}</div><div class="v">${v}</div></div>`).join("");
+
   if(sumEl){
     sumEl.innerHTML = people.length
-      ? `<table class="calc"><thead><tr><th>Person</th><th style="text-align:center;">Logins</th><th style="text-align:center;">Plans opened</th><th style="text-align:center;">Downloads</th><th style="text-align:center;">Overrides</th><th>Last active</th></tr></thead><tbody>`+
-        people.map(p=>`<tr><td><b>${escapeHtml(p.name)}</b><br><span class="muted" style="font-size:11px;">${escapeHtml(p.email)}</span></td><td style="text-align:center;font-weight:700;">${p.login}</td><td style="text-align:center;">${p.open}</td><td style="text-align:center;">${p.download}</td><td style="text-align:center;${p.master?"color:#C0392B;font-weight:700;":""}">${p.master}</td><td style="white-space:nowrap;">${p.last?new Date(p.last).toLocaleString("en-IN"):"—"}</td></tr>`).join("")+
-        `</tbody></table>`
+      ? `<table class="calc"><thead><tr><th>Person</th><th>Branch</th><th class="n">Logins</th><th class="n">New plans</th><th class="n">Old plans opened</th><th class="n">Unique plans</th><th class="n">PDF downloads</th><th class="n">Presented</th><th class="n">Active days</th><th>Last active</th></tr></thead><tbody>`+
+        people.map(p=>`<tr><td><b>${escapeHtml(p.name)}</b><br><span class="muted" style="font-size:11px;">${escapeHtml(p.email)}</span></td><td>${escapeHtml(p.branch)}</td>${N(p.login)}${N(p.create)}${N(p.open)}${N(p.uniq)}${N(p.download)}${N(p.present)}${N(p.active)}<td style="white-space:nowrap;">${p.last?new Date(p.last).toLocaleString("en-IN"):"—"}</td></tr>`).join("")+
+        `<tr style="background:#FFF6D5;"><td><b>TOTAL</b></td><td>${people.length} people</td>${N(T("login"))}${N(T("create"))}${N(T("open"))}${N(Object.keys(openedAll).length)}${N(T("download"))}${N(T("present"))}<td></td><td></td></tr></tbody></table>`
       : `<div class="empty">No activity in this period.</div>`;
   }
-  // ---- PDF download summary ----
+
+  // ---- by branch ----
+  const bEl=$("activityBranches");
+  if(bEl){
+    const B={}; people.forEach(p=>{ const b=B[p.branch]||(B[p.branch]={branch:p.branch,users:0,login:0,create:0,open:0,download:0,present:0}); b.users++; ["login","create","open","download","present"].forEach(f=>b[f]+=p[f]); });
+    idle.forEach(u=>{ const b=B[u.branch]||(B[u.branch]={branch:u.branch,users:0,login:0,create:0,open:0,download:0,present:0}); b.idle=(b.idle||0)+1; });
+    const rows=Object.values(B).sort((a,b)=>(b.create-a.create)||(b.open-a.open)||a.branch.localeCompare(b.branch));
+    bEl.innerHTML = rows.length
+      ? `<table class="calc"><thead><tr><th>Branch</th><th class="n">Active users</th><th class="n">Not used</th><th class="n">Logins</th><th class="n">New plans</th><th class="n">Old plans opened</th><th class="n">PDF downloads</th><th class="n">Presented</th></tr></thead><tbody>`+
+        rows.map(b=>`<tr><td><b>${escapeHtml(b.branch)}</b></td>${N(b.users)}<td class="n" style="${b.idle?"color:#C0392B;font-weight:700;":"color:#b8c0cc;"}">${b.idle||"–"}</td>${N(b.login)}${N(b.create)}${N(b.open)}${N(b.download)}${N(b.present)}</tr>`).join("")+`</tbody></table>`
+      : `<div class="empty">No activity in this period.</div>`;
+  }
+
+  // ---- not used ----
+  const iEl=$("activityIdle"), iCnt=$("actIdleCount");
+  if(iCnt) iCnt.textContent=idle.length?("· "+idle.length+" people"):"";
+  if(iEl) iEl.innerHTML = idle.length
+    ? `<div class="actchips">`+idle.map(u=>`<span>${escapeHtml(u.name)}<i>${escapeHtml(u.branch)}</i></span>`).join("")+`</div>`
+    : `<div class="empty" style="padding:16px;">Everyone used the portal in this period.</div>`;
+
+  // ---- PDF downloads & presentations ----
   const dlEl=$("activityDownloads"), dlCnt=$("actDlCount");
   if(dlEl){
-    const dls=inPeriod.filter(a=>a.action==="download");
-    if(dlCnt) dlCnt.textContent=dls.length?("· "+dls.length+" download"+(dls.length>1?"s":"")):"";
+    const dls=inPeriod.filter(a=>a.action==="download"||a.action==="present").sort((x,y)=>actTime(y)-actTime(x));
+    if(dlCnt) dlCnt.textContent=dls.length?("· "+dls.filter(a=>a.action==="download").length+" downloads, "+dls.filter(a=>a.action==="present").length+" presentations"):"";
     dlEl.innerHTML = dls.length
-      ? `<table class="calc"><thead><tr><th>When</th><th>Who</th><th>Client plan</th></tr></thead><tbody>`+
-        dls.map(a=>`<tr><td style="white-space:nowrap;">${escapeHtml(actWhen(a.at))}</td><td>${escapeHtml(a.byName||a.byEmail||"—")}</td><td>${escapeHtml(a.client||"—")}</td></tr>`).join("")+
+      ? `<table class="calc"><thead><tr><th>When</th><th>Who</th><th>Branch</th><th>Action</th><th>Client plan</th></tr></thead><tbody>`+
+        dls.map(a=>`<tr><td style="white-space:nowrap;">${escapeHtml(actWhen(a.at))}</td><td>${escapeHtml(nameOf(a))}</td><td>${escapeHtml(branchOf(a))}</td><td><span class="acttag ${a.action}">${escapeHtml(ACT_LABEL[a.action]||a.action)}</span></td><td>${escapeHtml(a.client||"—")}</td></tr>`).join("")+
         `</tbody></table>`
-      : `<div class="empty">No PDF downloads in this period.</div>`;
+      : `<div class="empty">No PDF downloads or presentations in this period.</div>`;
   }
+
   // ---- detailed log ----
-  let det=inPeriod;
+  let det=inPeriod.slice().sort((x,y)=>actTime(y)-actTime(x));
   const allowed=new Set(Array.from(document.querySelectorAll(".actFilter:checked")).map(c=>c.value));
   if(document.querySelector(".actFilter")) det=det.filter(a=>allowed.has(a.action)||(a.action==="save"&&allowed.has("open")));
-  if(term) det=det.filter(a=>((a.byName||"")+" "+(a.byEmail||"")+" "+(a.client||"")).toLowerCase().includes(term));
+  if(term) det=det.filter(a=>(nameOf(a)+" "+(a.byEmail||"")+" "+(a.client||"")).toLowerCase().includes(term));
+  const more=det.length>500; det=det.slice(0,500);
   listEl.innerHTML = det.length
-    ? `<table class="calc"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Client</th></tr></thead><tbody>`+
-      det.map(a=>`<tr><td style="white-space:nowrap;">${escapeHtml(actWhen(a.at))}</td><td><b>${escapeHtml(a.byName||a.byEmail||"—")}</b><br><span class="muted" style="font-size:11px;">${escapeHtml(a.byEmail||"")}</span></td><td>${escapeHtml(ACT_LABEL[a.action]||a.action||"—")}</td><td>${escapeHtml(a.client||"—")}</td></tr>`).join("")+
-      `</tbody></table>`
+    ? `<table class="calc"><thead><tr><th>When</th><th>Who</th><th>Branch</th><th>Action</th><th>Client</th></tr></thead><tbody>`+
+      det.map(a=>`<tr><td style="white-space:nowrap;">${escapeHtml(actWhen(a.at))}</td><td><b>${escapeHtml(nameOf(a))}</b><br><span class="muted" style="font-size:11px;">${escapeHtml(a.byEmail||"")}</span></td><td>${escapeHtml(branchOf(a))}</td><td><span class="acttag ${escapeHtml(a.action||"")}">${escapeHtml(ACT_LABEL[a.action]||a.action||"—")}</span></td><td>${escapeHtml(a.client||"—")}</td></tr>`).join("")+
+      `</tbody></table>`+(more?'<p class="muted" style="font-size:12px;">Showing the latest 500 — narrow the period or search to see more.</p>':"")
     : `<div class="empty">No activity in this period.</div>`;
+}
+
+/* ---------- Google Sheet link: send activity to the business-report sheet ---------- */
+function sheetEventOf(action){ return {login:"LOGIN", create:"PLAN_NEW", open:"PLAN_OPEN", download:"PDF_DOWNLOAD", present:"PRESENT"}[action]||""; }
+/* one activity as it happens (never blocks the portal) */
+function sheetLive(id, action, planId, client){
+  try{
+    if(!SHEET_LOG_URL) return; const ev=sheetEventOf(action); if(!ev) return;
+    const body=JSON.stringify({key:SHEET_LOG_KEY, rows:[{id:id||"", ts:new Date().toISOString(),
+      email:(currentUser&&currentUser.email)||"", name:(profile&&profile.name)||"",
+      branch:(profile&&profile.teamId)?(teamName(profile.teamId)||""):"HO / Admin",
+      event:ev, planId:planId||"", client:client||""}]});
+    const blob=new Blob([body],{type:"text/plain;charset=utf-8"});
+    if(!(navigator.sendBeacon && navigator.sendBeacon(SHEET_LOG_URL, blob)))
+      fetch(SHEET_LOG_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:body,keepalive:true}).catch(()=>{});
+  }catch(e){}
+}
+function sheetPost(payload){
+  const body=JSON.stringify(Object.assign({key:SHEET_LOG_KEY},payload));
+  return fetch(SHEET_LOG_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:body}).then(r=>r.json())
+    .catch(()=>fetch(SHEET_LOG_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:body}).then(()=>({ok:true,unconfirmed:true})));
+}
+function saveSheetLogUrl(){
+  const v=($("sheetLogUrl").value||"").trim();
+  if(v && !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(v)){ toast("Paste the full web-app link of the FP Logger (it ends with /exec)."); return; }
+  db.collection("settings").doc("security").set({sheetLogUrl:v},{merge:true})
+    .then(()=>{ SHEET_LOG_URL=v; toast(v?"Google Sheet link saved — activity will now be sent live.":"Google Sheet link removed."); })
+    .catch(e=>toast("Couldn't save: "+e.message));
+}
+async function syncActivityToSheet(){
+  const msg=$("sheetSyncMsg");
+  if(!SHEET_LOG_URL){ toast("Save the Google Sheet link first."); return; }
+  const rg=actRange();
+  const uMap={}; actUsers.forEach(u=>{ if(u.email) uMap[String(u.email).toLowerCase()]=u; });
+  const rows=activityCache.concat(actPlansNew).filter(a=>{ const tm=actTime(a); return tm>=rg.from&&tm<rg.to; }).map(a=>{
+    const ev=sheetEventOf(a.action); if(!ev) return null;
+    const u=uMap[String(a.byEmail||"").toLowerCase()], t=a.teamId||(u&&u.teamId);
+    return {id:a._id||"", ts:new Date(actTime(a)).toISOString(), email:a.byEmail||"",
+            name:(u&&u.name&&u.name!==u.email)?u.name:(a.byName||a.byEmail||""), branch:t?(teamName(t)||""):"HO / Admin",
+            event:ev, planId:a.planId||"", client:a.client||""};
+  }).filter(Boolean);
+  let added=0, unconfirmed=false;
+  try{
+    for(let i=0;i<rows.length;i+=400){
+      msg.textContent="Sending "+Math.min(i+400,rows.length)+" of "+rows.length+" records…";
+      const r=await sheetPost({rows:rows.slice(i,i+400)});
+      if(r&&r.ok===false){ msg.textContent="⚠ The sheet refused the data: "+(r.error||"unknown error"); return; }
+      if(r&&r.unconfirmed) unconfirmed=true; if(r&&r.added!=null) added+=r.added;
+    }
+    msg.textContent="Updating staff list…";
+    await sheetPost({users:actUsers.map(u=>({name:(u.name&&u.name!==u.email)?u.name:(u.email||""), email:u.email||"",
+                                              branch:u.teamId?(teamName(u.teamId)||""):"HO / Admin", role:u.role||""}))});
+    msg.textContent = unconfirmed
+      ? "✓ Sent "+rows.length+" records and the staff list — check the DATA_FP_LOG tab in the report sheet."
+      : "✓ Done — "+added+" new records added ("+(rows.length-added)+" were already in the sheet). Staff list updated.";
+  }catch(e){ msg.textContent="⚠ Couldn't reach the sheet: "+((e&&e.message)||e); }
 }
 
 /* ---------- access flags (admin-controlled) ---------- */
@@ -2824,7 +3012,7 @@ function savePlan(){
   if(!data.firstName){ toast("Please enter at least a first name."); showSec("basic"); return; }
   if(profile.role!=="admin" && !data.teamId){ toast("You need a team before saving."); return; }
   const op=currentPlanId ? db.collection("plans").doc(currentPlanId).set(data,{merge:true}) : db.collection("plans").add({...data,createdAt:SVR});
-  op.then(ref=>{ if(ref&&ref.id) currentPlanId=ref.id; currentPlanTeamId=data.teamId||null; savePlanPhotos(currentPlanId,data.teamId); toast("Plan saved."); }).catch(e=>toast("Save failed: "+e.message));
+  op.then(ref=>{ if(ref&&ref.id){ currentPlanId=ref.id; sheetLive("plan_"+ref.id, "create", ref.id, data.clientName); } currentPlanTeamId=data.teamId||null; savePlanPhotos(currentPlanId,data.teamId); toast("Plan saved."); }).catch(e=>toast("Save failed: "+e.message));
 }
 /* Plans are never deleted from the app — a client record, once created, stays.
    If something truly has to go, an admin removes it from the Firebase console. */
@@ -2836,7 +3024,7 @@ function doAutosave(){
   if(!canSave()) return;
   const data=collectPlan();
   const op=currentPlanId ? db.collection("plans").doc(currentPlanId).set(data,{merge:true}) : db.collection("plans").add({...data,createdAt:SVR});
-  op.then(ref=>{ if(ref&&ref.id) currentPlanId=ref.id; currentPlanTeamId=data.teamId||null; savePlanPhotos(currentPlanId,data.teamId); setAutosaveStatus("Saved ✓"); })
+  op.then(ref=>{ if(ref&&ref.id){ currentPlanId=ref.id; sheetLive("plan_"+ref.id, "create", ref.id, data.clientName); } currentPlanTeamId=data.teamId||null; savePlanPhotos(currentPlanId,data.teamId); setAutosaveStatus("Saved ✓"); })
     .catch(()=>setAutosaveStatus("Save failed — will retry"));
 }
 

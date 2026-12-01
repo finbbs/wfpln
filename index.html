@@ -2541,7 +2541,7 @@ function actRange(){ const v=$("actPeriod")?$("actPeriod").value:"7";
   if(v==="y"){ const t=new Date(); t.setHours(0,0,0,0); const yfrom=t.getTime()-86400000; return {from:yfrom, to:t.getTime()}; }
   return {from:Date.now()-Number(v)*86400000, to:Infinity};
 }
-const ACT_LABEL={login:"Logged in", open:"Opened plan", download:"Downloaded PDF", close:"Closed plan", master:"Used override code", save:"Saved plan"};
+const ACT_LABEL={login:"Logged in", open:"Opened plan", download:"Downloaded PDF", close:"Closed plan", master:"Used override code", save:"Saved plan", present:"Presented plan"};
 async function downloadActivityPdf(){
   const JS=(window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;
   if(typeof html2canvas==="undefined"||!JS){ toast("PDF library didn't load — check your connection."); return; }
@@ -4280,7 +4280,7 @@ function openPresent(docEl){
   requestAnimationFrame(()=>{ fitPresent(); goTo(0,1); });
   requestFS($("presentMode"));
 }
-function presentReport(){ const d=$("pdfTarget"); if(!d){ toast("Open the report first."); return; } openPresent(d); }
+function presentReport(){ const d=$("pdfTarget"); if(!d){ toast("Open the report first."); return; } logActivity("present", currentPlanId||"", currentClientName()); openPresent(d); }
 function presentIntro(){
   const tmp=document.createElement("div"); tmp.style.cssText="position:fixed;left:-99999px;top:0;";
   tmp.innerHTML=buildCompanyIntro(); document.body.appendChild(tmp);

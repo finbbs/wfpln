@@ -1505,7 +1505,7 @@ async function callAIMessages(system, msgs){
 function aiHouseRules(){
   let s="You are the senior fund-advisory brain for Wallet4Wealth, an AMFI-registered mutual fund distributor in India. Plan and write like an experienced human advisor who looks at the WHOLE client, not just one goal. Core rules:\n"
   +"1. Address the client respectfully as Sir or Madam (gender male = Sir, female = Madam; if unknown use 'Sir/Madam').\n"
-  +"2. Compliance: never promise or guarantee returns; note mutual fund investments are subject to market risk. Indian English, Indian number format (lakh/crore).\n"
+  +"2. Compliance & language: never promise or guarantee returns; note mutual fund investments are subject to market risk. Write in British / Indian English spelling (prioritise, finalise, organise, programme — never American -ize), 'lump sum' as two words, Indian number format with amounts like 'Rs 10 lakh'. Spell scheme names in full with capitals — Systematic Withdrawal Plan (SWP), Systematic Investment Plan (SIP), Senior Citizens' Savings Scheme (SCSS). Write client-facing text in sentence case, never ALL CAPS. Capitalise AMC and fund names correctly (SBI, HDFC, ICICI Prudential — never 'sbi' or 'hdfc').\n"
   +"3. SIP is ONLY for accumulation by a WORKING client (planType 'Pre-retirement growth'). For a RETIRED client (planType 'Post-retirement income', or age 58+) DO NOT recommend SIP — deploy lumpsum into hybrid/debt funds and use an SWP (systematic withdrawal) for monthly income.\n"
   +"4. Round every amount. SIP to the nearest Rs 500 (nearest Rs 1,000 once above Rs 10,000/month). Lumpsum to whole lakhs, split across 2 or more funds in round lakh amounts (e.g. Rs 20 lakh = two funds of Rs 10 lakh; Rs 1 crore = round-lakh chunks across funds). Never output odd, unrounded figures.\n"
   +"5. Respect what the client can actually afford: total monthly SIP across goals must not exceed the client's monthlySurplus (income minus expenses); lumpsums come from oneTimeMoney/existingSavings and must not exceed what is available.\n"
@@ -1722,13 +1722,22 @@ function wallyCalcContext(){
 }
 function wallyTextFields(){
   const p=collectPlan();
-  return { ourRemarks:p.remarks||"", relationshipManager:p.rmName||"", goals:(p.goals||[]).map(g=>({name:g.name||"",remarks:g.remarks||""})) };
+  const fundNames=[];
+  (p.goals||[]).forEach(g=>(g.funds||[]).forEach(f=>{ const n=((f.company||"")+" "+(f.fundName||"")).trim(); if(n) fundNames.push(n); }));
+  (p.growth||[]).forEach(f=>{ const n=((f.company||"")+" "+(f.fundName||"")).trim(); if(n) fundNames.push(n); });
+  (p.swpFunds||[]).forEach(f=>{ const n=((f.company||"")+" "+(f.fundName||"")).trim(); if(n) fundNames.push(n); });
+  const insurance=[...(p.insurance||[]),...(p.protection||[])].map(r=>((r.product||r.company||"")+" "+(r.insurer||"")).trim()).filter(Boolean);
+  return {
+    ourRemarks:p.remarks||"", relationshipManager:p.rmName||"",
+    goals:(p.goals||[]).map(g=>({name:g.name||"", remarks:g.remarks||""})),
+    fundAndAmcNames:fundNames, insuranceNames:insurance
+  };
 }
 function wallyChatSystem(){
   return aiHouseRules()
     +"\n\nYou are Wally, chatting with the ADVISOR (not the client) inside the Wallet4Wealth planning app, about ONE client's plan.\n"
     +"SCOPE: only answer questions about this client's plan, financial planning, mutual funds (SIP/SWP/lumpsum), goal funding, retirement income, insurance and general market/economic knowledge useful for planning. If asked anything outside finance or this plan, politely decline and steer back to the plan.\n"
-    +"CHECKING: when asked to check, report (a) calculation problems — total goal SIP above the monthly surplus, goals under- or over-funded, retirement monthly income below target, SWP corpus not matching, one-time money over-committed; and (b) language problems in the advisor's own text (remarks, goal names) — spelling, grammar and capitalisation — quoting each issue and the corrected version.\n"
+    +"CHECKING: when asked to check, report (a) calculation problems — total goal SIP above the monthly surplus, goals under- or over-funded, retirement monthly income below target, SWP corpus not matching, one-time money over-committed; and (b) language problems ONLY in text the advisor can actually edit — Our Remarks, goal names and remarks, the relationship manager name, and the fund / AMC / scheme names they typed. Check spelling, British/Indian English, 'lump sum' (two words), capitalisation (flag AMC or fund names in the wrong case such as 'sbi' → 'SBI', 'hdfc' → 'HDFC'), ALL-CAPS that should be sentence case, and currency format (Rs 10 lakh). Quote each issue and give the corrected version. NEVER flag the report's fixed printed wording, headings or labels — the advisor cannot change those, so raising them only wastes their time.\n"
     +"MARKET DATA: you have NO live data feed. For current NAVs, prices or rates, answer from general knowledge and clearly tell the advisor to verify the latest figure.\n"
     +"Be concise and practical. Indian number format (lakh/crore). Plain text, short paragraphs or bullets.\n\n"
     +"CLIENT PLAN (JSON):\n"+aiPlanContext()
@@ -1768,7 +1777,7 @@ async function wallyChatSend(preset){
 }
 function wallyChatQuick(kind){
   if(kind==="calc") wallyChatSend("Check this whole plan for calculation mistakes — SIPs above the monthly surplus, goals under- or over-funded, retirement income below target, SWP corpus mismatch, or one-time money over-committed. List each issue and the fix.");
-  else if(kind==="grammar") wallyChatSend("Check my written text in this plan (Our Remarks, goal names) for spelling, grammar and capitalisation mistakes. Quote each problem and give the corrected version.");
+  else if(kind==="grammar") wallyChatSend("Check only the text I can edit — Our Remarks, goal names and remarks, the relationship manager name, and the fund / AMC / scheme names I typed in the allocations. Flag spelling, British/Indian English, 'lump sum' as two words, wrong capitalisation (including AMC or fund names in lower case like 'sbi' → 'SBI'), ALL-CAPS that should be sentence case, and currency format. Quote each issue and give the corrected version. Do not comment on the report's fixed printed wording — I can't change that.");
 }
 function wallyChatClear(){ wallyChat=[]; wallyChatRender(); }
 /* ---- AI auto-fill whole plan (with reference plans) ---- */

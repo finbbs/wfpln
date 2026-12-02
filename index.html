@@ -313,31 +313,6 @@
   .wally-act:hover{background:#eaf0fb;border-color:#0F2C60;}
   .wally-act b{font-size:15px;color:#0F2C60;}
   .wally-act span{font-size:12px;color:#5B6472;}
-  /* ---- Activity screen ---- */
-  .actbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;}
-  .actbar select,.actbar input{width:auto;padding:8px 10px;}
-  .actkpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:4px 0 6px;}
-  .actk{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;}
-  .actk .l{font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.3px;}
-  .actk .v{font-size:22px;font-weight:800;color:var(--forest);margin-top:2px;}
-  .actk.good .v{color:var(--green);} .actk.bad .v{color:var(--danger);} .actk.warm .v{color:var(--gold);}
-  .acth{margin:18px 0 6px;color:var(--forest);}
-  .actscroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}
-  .actscroll table.calc{min-width:640px;}
-  table.calc td.n,table.calc th.n{text-align:center;}
-  table.calc td.z{color:#b8c0cc;}
-  .actfilters{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:12.5px;color:#5a6477;}
-  .actfilters label{display:flex;align-items:center;gap:4px;cursor:pointer;font-weight:500;margin:0;}
-  .actfilters input{width:auto;margin:0;}
-  .actchips{display:flex;flex-wrap:wrap;gap:6px;}
-  .actchips span{background:#FDF1EC;border:1px solid #F6D7C8;color:#7A2E0E;border-radius:16px;padding:5px 11px;font-size:12.5px;}
-  .actchips span i{font-style:normal;color:#9a6a55;font-size:11px;margin-left:4px;}
-  .acttag{display:inline-block;border-radius:10px;padding:2px 8px;font-size:11px;font-weight:700;background:#EEF2F7;color:#3A4655;}
-  .acttag.create{background:#E3F5EC;color:#1E8E5A;} .acttag.open{background:#EEF4FC;color:#1F6FEB;}
-  .acttag.download{background:#FFF3DB;color:#B7791F;} .acttag.present{background:#F3E8FD;color:#6B2FB3;}
-  .acttag.master{background:#FDE8DF;color:#C0392B;}
-  .actsheet{margin-top:22px;border:1px dashed var(--line);border-radius:12px;padding:14px 16px;background:#fafbfd;}
-  @media(max-width:820px){ .actbar select,.actbar input,.actbar button{width:100%;} .actk .v{font-size:19px;} }
 </style>
 </head>
 <body>
@@ -484,63 +459,34 @@
       <div id="sg-activity" class="sgrp hidden">
       <div class="panel">
         <h3>Activity — who did what, and when</h3>
-        <p class="sub">New client plans, old plans opened, PDF downloads, presentations and logins for every person. Pick a period and a branch.</p>
-        <div class="actbar">
-          <select id="actPeriod" onchange="loadActivity()">
+        <p class="sub">Logins, plans opened, PDF downloads, plan exits and override-code uses. Pick a period to see how many times each person logged in and worked.</p>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
+          <select id="actPeriod" onchange="renderActivity()" style="padding:8px 10px;">
             <option value="1">Today</option>
             <option value="y">Yesterday</option>
-            <option value="7">Last 7 days</option>
-            <option value="m" selected>This month</option>
-            <option value="lm">Last month</option>
+            <option value="7" selected>Last 7 days</option>
             <option value="30">Last 30 days</option>
             <option value="90">Last 90 days</option>
             <option value="0">All time</option>
           </select>
-          <select id="actBranch" onchange="renderActivity()"><option value="">All branches</option></select>
-          <select id="actSort" onchange="renderActivity()">
-            <option value="score">Most active first</option>
-            <option value="create">Most new plans</option>
-            <option value="open">Most old plans opened</option>
-            <option value="download">Most PDF downloads</option>
-            <option value="present">Most presentations</option>
-            <option value="login">Most logins</option>
-            <option value="name">Name A–Z</option>
-          </select>
-          <input id="actSearch" placeholder="Search person or client" oninput="renderActivity()">
+          <input id="actSearch" placeholder="Search person or client" oninput="renderActivity()" style="width:200px;padding:8px 10px;">
           <button class="btn ghost small" onclick="loadActivity()">Refresh</button>
-          <button class="btn small" onclick="downloadActivityPdf()" style="background:#0F2C60;">⬇ Summary PDF</button>
+          <button class="btn small" onclick="downloadActivityPdf()" style="background:#0F2C60;">⬇ Download summary (PDF)</button>
         </div>
-        <div id="actKpis" class="actkpis"></div>
-        <h4 class="acth">Summary by person</h4>
-        <div id="activitySummary" class="actscroll"></div>
-        <h4 class="acth">By branch</h4>
-        <div id="activityBranches" class="actscroll"></div>
-        <h4 class="acth">Did not use the portal <span id="actIdleCount" class="muted" style="font-weight:400;"></span></h4>
-        <div id="activityIdle"></div>
-        <h4 class="acth">PDF downloads &amp; presentations <span id="actDlCount" class="muted" style="font-weight:400;"></span></h4>
-        <div id="activityDownloads" class="actscroll"></div>
-        <h4 class="acth">Detailed log</h4>
-        <div class="actfilters">
-          <span style="font-weight:600;">Show:</span>
-          <label><input type="checkbox" class="actFilter" value="login" checked onchange="renderActivity()">Logins</label>
-          <label><input type="checkbox" class="actFilter" value="create" checked onchange="renderActivity()">New plans</label>
-          <label><input type="checkbox" class="actFilter" value="open" checked onchange="renderActivity()">Plans opened</label>
-          <label><input type="checkbox" class="actFilter" value="download" checked onchange="renderActivity()">PDF downloads</label>
-          <label><input type="checkbox" class="actFilter" value="present" checked onchange="renderActivity()">Presentations</label>
-          <label><input type="checkbox" class="actFilter" value="close" onchange="renderActivity()">Plan closes</label>
-          <label><input type="checkbox" class="actFilter" value="master" checked onchange="renderActivity()">Overrides</label>
+        <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:12px;font-size:12.5px;color:#5a6477;">
+          <span style="font-weight:600;">Show in log:</span>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="login" checked onchange="renderActivity()" style="width:auto;">Logins</label>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="open" checked onchange="renderActivity()" style="width:auto;">Plan opens</label>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="download" checked onchange="renderActivity()" style="width:auto;">Downloads</label>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="master" checked onchange="renderActivity()" style="width:auto;">Overrides</label>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="actFilter" value="close" checked onchange="renderActivity()" style="width:auto;">Plan closes</label>
         </div>
-        <div id="activityList" class="actscroll"><p class="muted">Loading…</p></div>
-        <div class="actsheet">
-          <h4 class="acth" style="margin-top:0;">Google Sheet link (business report dashboard)</h4>
-          <p class="sub" style="margin-bottom:10px;">When a link is saved, every login, new plan, plan opened, PDF download and presentation is sent to the report Google Sheet as it happens. Use <b>Send history</b> to copy older activity — it never creates duplicates, so it is safe to press again.</p>
-          <div class="actbar" style="margin-bottom:0;">
-            <input id="sheetLogUrl" placeholder="https://script.google.com/macros/s/…/exec" style="flex:1;min-width:260px;">
-            <button class="btn small" onclick="saveSheetLogUrl()">Save link</button>
-            <button class="btn gold small" onclick="syncActivityToSheet()">⇪ Send history for this period</button>
-          </div>
-          <div id="sheetSyncMsg" class="muted" style="font-size:12.5px;margin-top:8px;"></div>
-        </div>
+        <h4 style="margin:4px 0 6px;">Summary by person</h4>
+        <div id="activitySummary"></div>
+        <h4 style="margin:16px 0 6px;">PDF downloads <span id="actDlCount" class="muted" style="font-weight:400;"></span></h4>
+        <div id="activityDownloads"></div>
+        <h4 style="margin:16px 0 6px;">Detailed log</h4>
+        <div id="activityList"><p class="muted">Loading…</p></div>
       </div>
       </div>
 
@@ -660,7 +606,7 @@
       </div>
 
       <div class="secnav" id="secnav"></div>
-      <div id="allocBar" class="allocbar"></div>
+      <div id="planCalc"></div>
 
       <div class="panel sec" id="sec-basic">
         <h3>Basic profile</h3>
@@ -802,7 +748,8 @@
 
     <section id="reportView" class="hidden">
       <div class="toolbar"><h2>Report preview</h2>
-        <div style="display:flex;gap:10px;">
+        <div style="display:flex;gap:10px;align-items:center;">
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#334;white-space:nowrap;cursor:pointer;"><input type="checkbox" id="rptShowCharts" checked onchange="toggleReportCharts()" style="width:auto;">Show charts</label>
           <button class="btn ghost" onclick="backToEditor()">← Back to edit</button>
           <button class="btn" id="btnPresent" onclick="presentReport()">▶ Present</button>
           <button class="btn gold" id="btnPdf" onclick="downloadPDF()">Download PDF</button>
@@ -922,9 +869,29 @@
     <button class="wally-act" onclick="wallyGo('autofill')"><b>✨ Auto-fill whole plan</b><span>Draft remarks + allocate funds for every goal (with reference plans)</span></button>
     <button class="wally-act" onclick="wallyGo('funds')"><b>📊 Allocate funds for goals</b><span>Pick funds from your basket by risk & time horizon</span></button>
     <button class="wally-act" onclick="wallyGo('remarks')"><b>📝 Draft "Our Remarks"</b><span>Write the closing note in your advisory style</span></button>
+    <button class="wally-act" id="wallyChatOpt" onclick="wallyGo('chat')"><b>💬 Chat with Wally</b><span>Ask about this plan, or let Wally check calculation, grammar &amp; spelling errors</span></button>
   </div>
   <div id="wallyHint" style="margin-top:12px;"></div>
   <button class="btn ghost small" style="margin-top:12px;width:100%;" onclick="$('wallyModal').classList.add('hidden')">Close</button>
+</div></div>
+
+<div id="wallyChatModal" class="pdfover hidden"><div class="box" style="max-width:540px;text-align:left;display:flex;flex-direction:column;max-height:88vh;">
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+    <div style="font-weight:800;color:#0F2C60;font-size:18px;">💬 Chat with Wally</div>
+    <span class="muted" style="font-size:11.5px;">about this plan only</span>
+    <button class="btn ghost small" style="margin-left:auto;" onclick="wallyChatClear()">Clear</button>
+  </div>
+  <div id="wallyChatBody" style="flex:1 1 auto;overflow-y:auto;min-height:220px;max-height:46vh;background:#f4f7fc;border:1px solid #e1e8f3;border-radius:10px;padding:10px;"></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;">
+    <button class="btn ghost small" onclick="wallyChatQuick('calc')">🔢 Check calculations</button>
+    <button class="btn ghost small" onclick="wallyChatQuick('grammar')">✍ Check grammar &amp; spelling</button>
+  </div>
+  <div style="display:flex;gap:6px;">
+    <input id="wallyChatInput" placeholder="Ask about this plan…" onkeydown="if(event.key==='Enter')wallyChatSend()" style="flex:1;padding:9px 11px;">
+    <button class="btn" onclick="wallyChatSend()" style="background:#E8551F;border-color:#E8551F;">Send</button>
+  </div>
+  <p class="muted" style="font-size:10.5px;margin:8px 0 0;">Wally sees only this client's plan and has no live market feed — verify current NAVs/rates before advising. Not investment advice to the client.</p>
+  <button class="btn ghost small" style="margin-top:8px;width:100%;" onclick="$('wallyChatModal').classList.add('hidden')">Close</button>
 </div></div>
 
 <div id="presentMode" class="hidden" style="position:fixed;inset:0;background:#0a1428;z-index:300;display:flex;flex-direction:column;">
@@ -1179,6 +1146,8 @@ function freqTotals(list){
     else if(r.frequency==="Yearly") year+=a; });
   return {once, month, year, yearTotal: month*12+year};
 }
+let planCalcOpen=false;
+function togglePlanCalc(){ planCalcOpen=!planCalcOpen; recalc(); }
 function recalc(){
   const inc=freqTotals(collectList("income"));
   $("incTotals").innerHTML=`One-time: <b>${fmt(inc.once)}</b> · Monthly: <b>${fmt(inc.month)}</b> · Yearly total: <b>${fmt(inc.yearTotal)}</b>`;
@@ -1225,15 +1194,42 @@ function recalc(){
       `SWP corpus entered <b>${fmt(swpCorpus)}</b> · allocated to funds <b>${fmt(swpAlloc)}</b>`+
       (swpCorpus? (Math.abs(diff)<1?' <span style="color:#2E9E52;font-weight:700;">✓ matched</span>':` <span style="color:#C0392B;font-weight:700;">(${diff>0?"under":"over"} by ${fmt(Math.abs(diff))})</span>`):"");
   }
-  // live allocation summary bar
-  if($("allocBar")){
-    const surplus=inc.month-exp.month-savMonthly-emiMonthly;
-    const need=exp.month+savMonthly+emiMonthly;
-    const retIncome=ret.reduce((s,r)=>s+(Number(r.monthlyIncome)||0),0);
-    $("allocBar").innerHTML=
-      `<span><b>Monthly</b> — In ${fmt(inc.month)} · Out ${fmt(exp.month)} · Savings ${fmt(savMonthly)} · EMI ${fmt(emiMonthly)} · <b style="color:${surplus>=0?'#2E9E52':'#C0392B'};">Surplus ${fmt(surplus)}</b></span>`+
-      `<span><b>Yearly</b> — In ${fmt(inc.year)} · Out ${fmt(exp.year)} &nbsp;|&nbsp; <b>One-time</b> — In ${fmt(inc.once)} · Out ${fmt(exp.once)}</span>`+
-      `<span><b>Monthly income to cover</b> (expenses+savings+EMI): <b>${fmt(need)}</b>${retIncome?` · planned ${fmt(retIncome)} <b style="color:${retIncome>=need?'#2E9E52':'#C0392B'};">(${retIncome>=need?'✓':'gap '+fmt(need-retIncome)})</b>`:""}</span>`;
+  // ---- unified planner summary (collapsed shows surplus only; expand for full ledger) ----
+  if($("planCalc")){
+    const savF=freqTotals(savList);
+    let gLump=0,gSip=0;
+    document.querySelectorAll("#goalCards .fundrow").forEach(row=>{ const aEl=row.querySelector('[data-key="amount"]'), tEl=row.querySelector('[data-key="type"]'); if(!aEl||!tEl) return; const amt=Number(aEl.value)||0; if(tEl.value==="SIP") gSip+=amt; else gLump+=amt; });
+    const retCorpus=ret.reduce((s,r)=>s+(Number(r.amount)||0),0);
+    const growthAlloc=collectList("growth").reduce((s,r)=>s+(Number(r.amount)||0),0);
+    const retInc=schemeIncome;                       // monthly income from retirement schemes
+    const retAlloc=retCorpus+swpAlloc;               // one-time money set aside to generate monthly income
+    const mSurplus = inc.month+retInc - savMonthly - exp.month - emiMonthly - gSip;
+    const savYr=savMonthly*12+savF.year;
+    const ySurplus = inc.yearTotal+retInc*12 - savYr - exp.yearTotal - emiMonthly*12 - gSip*12;
+    const oSurplus = inc.once+savF.once - exp.once - gLump - retAlloc - growthAlloc;
+    const row=(label,val,sign)=>`<div style="display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:2px 0;"><span style="color:#5a6477;">${label}</span><span style="font-weight:600;color:${sign==='-'?'#C0392B':'#1f7a3d'};">${sign}${fmt(Math.abs(val))}</span></div>`;
+    const totalRow=(label,val)=>`<div style="display:flex;justify-content:space-between;gap:10px;font-size:13.5px;padding:6px 0 0;margin-top:4px;border-top:1px solid #dce4f0;font-weight:800;"><span style="color:#0F2C60;">${label}</span><span style="color:${val>=0?'#1f7a3d':'#C0392B'};">${fmt(val)}</span></div>`;
+    const ledger=(title,rows,totLabel,totVal)=>`<div style="flex:1 1 230px;min-width:230px;background:#fff;border:1px solid #e3e8f0;border-radius:10px;padding:10px 13px;"><div style="font-size:11px;font-weight:800;letter-spacing:.5px;color:#6b7687;margin-bottom:5px;">${title}</div>${rows}${totalRow(totLabel,totVal)}</div>`;
+    const mLedger=ledger("MONTHLY",
+      row("Income in",inc.month,'+')+(retInc?row("Retirement monthly income",retInc,'+'):"")+row("Savings / RD",savMonthly,'-')+row("Expenses",exp.month,'-')+row("EMI",emiMonthly,'-')+row("Goal / growth SIP",gSip,'-'),
+      "Monthly surplus → growth", mSurplus);
+    const yLedger=ledger("YEARLY",
+      row("Income in",inc.yearTotal,'+')+(retInc?row("Retirement income",retInc*12,'+'):"")+row("Savings / RD",savYr,'-')+row("Expenses",exp.yearTotal,'-')+row("EMI",emiMonthly*12,'-')+row("Goal / growth SIP",gSip*12,'-'),
+      "Yearly surplus → growth", ySurplus);
+    const oLedger=ledger("ONE-TIME MONEY",
+      row("Income received",inc.once,'+')+row("Existing savings",savF.once,'+')+row("One-time expenses",exp.once,'-')+row("Goals & insurance",gLump,'-')+row("Monthly-income corpus (retirement)",retAlloc,'-')+row("Growth set aside",growthAlloc,'-'),
+      "Remaining → invest for growth", oSurplus);
+    const chip=(label,val)=>`<span style="font-size:12.5px;color:#5a6477;white-space:nowrap;">${label} <b style="color:${val>=0?'#1f7a3d':'#C0392B'};">${fmt(val)}</b></span>`;
+    $("planCalc").innerHTML=`
+      <div style="background:#f4f7fc;border:1px solid #dce4f0;border-radius:12px;padding:10px 13px;margin:10px 0;">
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+          <span style="font-size:12px;font-weight:800;color:#0F2C60;">PLANNER SUMMARY</span>
+          ${chip("Monthly surplus",mSurplus)}${chip("Yearly surplus",ySurplus)}${chip("One-time for growth",oSurplus)}
+          <button type="button" onclick="togglePlanCalc()" class="btn ghost small" style="margin-left:auto;">${planCalcOpen?'Hide details ▴':'Show all calculations ▾'}</button>
+        </div>
+        ${planCalcOpen?`<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">${mLedger}${yLedger}${oLedger}</div>
+        <div style="font-size:10.5px;color:#9aa4b2;margin-top:7px;">“Surplus → growth” is money free to invest for long-term growth. A negative figure means the plan commits more than it brings in — revisit the allocations. Existing savings count only in the one-time column.</div>`:""}
+      </div>`;
   }
   recalcGoals();
   updateFamilyDatalist();
@@ -1498,6 +1494,14 @@ async function callAI(system, user, wantJson){
   const j=await r.json();
   return ((j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content)||"").trim();
 }
+async function callAIMessages(system, msgs){
+  const key=aiKey(); if(!key) throw new Error("Add your OpenAI API key in Setup → Wally (AI).");
+  const body={ model:AI.model||"gpt-4o-mini", temperature:0.3, messages:[{role:"system",content:system},...msgs] };
+  const r=await fetch("https://api.openai.com/v1/chat/completions",{ method:"POST", headers:{"Content-Type":"application/json","Authorization":"Bearer "+key}, body:JSON.stringify(body) });
+  if(!r.ok){ let msg=r.status+""; try{ const e=await r.json(); msg=(e.error&&e.error.message)||msg; }catch(_){} throw new Error("AI error: "+msg); }
+  const j=await r.json();
+  return ((j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content)||"").trim();
+}
 function aiHouseRules(){
   let s="You are the senior fund-advisory brain for Wallet4Wealth, an AMFI-registered mutual fund distributor in India. Plan and write like an experienced human advisor who looks at the WHOLE client, not just one goal. Core rules:\n"
   +"1. Address the client respectfully as Sir or Madam (gender male = Sir, female = Madam; if unknown use 'Sir/Madam').\n"
@@ -1699,7 +1703,74 @@ function wallyGo(what){
   else if(what==="autofill") aiAutoFillOpen();
   else if(what==="funds") aiSuggestFunds();
   else if(what==="remarks") aiWriteRemarks();
+  else if(what==="chat") openWallyChat();
 }
+/* ---- Wally chat (plan-scoped Q&A + calc / grammar check) ---- */
+let wallyChat=[], wallyBusy=false;
+function wallyCalcContext(){
+  const p=collectPlan(); const inc=freqTotals(p.income||[]), exp=freqTotals(p.expenses||[]), savF=freqTotals(p.savings||[]);
+  const emiMonthly=(p.liabilities||[]).reduce((s,r)=>s+((Number(r.emi)||0)*(r.frequency==="Yearly"?1/12:1)),0);
+  let gLump=0,gSip=0; (p.goals||[]).forEach(g=>(g.funds||[]).forEach(f=>{ if((f.type||"Lumpsum")==="SIP") gSip+=Number(f.amount)||0; else gLump+=Number(f.amount)||0; }));
+  const retInc=(p.retirement||[]).reduce((s,r)=>s+(Number(r.monthlyIncome)||0),0);
+  const retAlloc=(p.retirement||[]).reduce((s,r)=>s+(Number(r.amount)||0),0)+(p.swpFunds||[]).reduce((s,r)=>s+(Number(r.amount)||0),0);
+  const growthAlloc=(p.growth||[]).reduce((s,r)=>s+(Number(r.amount)||0),0);
+  return { monthlyIncome:inc.month, retirementMonthlyIncome:retInc, monthlyExpense:exp.month, savingsMonthly:savF.month, emiMonthly, goalSipMonthly:gSip,
+    monthlySurplusForGrowth: inc.month+retInc-savF.month-exp.month-emiMonthly-gSip,
+    oneTimeIncome:inc.once, existingSavings:savF.once, oneTimeExpense:exp.once, goalLumpsum:gLump, retirementCorpusAllocated:retAlloc, growthAllocated:growthAlloc,
+    oneTimeRemainingForGrowth: inc.once+savF.once-exp.once-gLump-retAlloc-growthAlloc,
+    targetMonthlyIncomeAfterRetirement:Number(p.retTargetIncome)||0 };
+}
+function wallyTextFields(){
+  const p=collectPlan();
+  return { ourRemarks:p.remarks||"", relationshipManager:p.rmName||"", goals:(p.goals||[]).map(g=>({name:g.name||"",remarks:g.remarks||""})) };
+}
+function wallyChatSystem(){
+  return aiHouseRules()
+    +"\n\nYou are Wally, chatting with the ADVISOR (not the client) inside the Wallet4Wealth planning app, about ONE client's plan.\n"
+    +"SCOPE: only answer questions about this client's plan, financial planning, mutual funds (SIP/SWP/lumpsum), goal funding, retirement income, insurance and general market/economic knowledge useful for planning. If asked anything outside finance or this plan, politely decline and steer back to the plan.\n"
+    +"CHECKING: when asked to check, report (a) calculation problems — total goal SIP above the monthly surplus, goals under- or over-funded, retirement monthly income below target, SWP corpus not matching, one-time money over-committed; and (b) language problems in the advisor's own text (remarks, goal names) — spelling, grammar and capitalisation — quoting each issue and the corrected version.\n"
+    +"MARKET DATA: you have NO live data feed. For current NAVs, prices or rates, answer from general knowledge and clearly tell the advisor to verify the latest figure.\n"
+    +"Be concise and practical. Indian number format (lakh/crore). Plain text, short paragraphs or bullets.\n\n"
+    +"CLIENT PLAN (JSON):\n"+aiPlanContext()
+    +"\n\nCOMPUTED SUMMARY (JSON):\n"+JSON.stringify(wallyCalcContext())
+    +"\n\nADVISOR'S TEXT FIELDS (JSON):\n"+JSON.stringify(wallyTextFields());
+}
+function wallyChatBubble(role,txt){
+  const me=role==="user";
+  return `<div style="display:flex;justify-content:${me?'flex-end':'flex-start'};margin:6px 0;">
+    <div style="max-width:82%;background:${me?'#0F2C60':'#fff'};color:${me?'#fff':'#1a2334'};border:1px solid ${me?'#0F2C60':'#e1e8f3'};border-radius:12px;padding:8px 12px;font-size:13.5px;white-space:pre-wrap;line-height:1.45;">${escapeHtml(txt)}</div></div>`;
+}
+function wallyChatRender(){
+  const b=$("wallyChatBody"); if(!b) return;
+  b.innerHTML = wallyChat.length ? wallyChat.map(m=>wallyChatBubble(m.role,m.content)).join("")
+    : `<div class="muted" style="font-size:13px;text-align:center;padding:20px;">Ask me anything about <b>this plan</b> — e.g. “Is the SIP affordable?”, “Will the retirement income cover expenses?”, or use the buttons below to check the numbers and the wording.</div>`;
+  b.scrollTop=b.scrollHeight;
+}
+function openWallyChat(){
+  if(!aiReady()){ toast("Turn on Wally and add your API key in Setup → Wally (AI)."); return; }
+  wallyChatRender(); $("wallyChatModal").classList.remove("hidden");
+  setTimeout(()=>{ if($("wallyChatInput")) $("wallyChatInput").focus(); },60);
+}
+async function wallyChatSend(preset){
+  if(wallyBusy) return;
+  const txt = preset || (($("wallyChatInput")&&$("wallyChatInput").value)||"").trim();
+  if(!txt) return;
+  if(!preset && $("wallyChatInput")) $("wallyChatInput").value="";
+  wallyChat.push({role:"user",content:txt});
+  wallyChat.push({role:"assistant",content:"…thinking"});
+  wallyChatRender(); wallyBusy=true;
+  try{
+    const msgs=wallyChat.filter(m=>m.content!=="…thinking").slice(-12);
+    const out=await callAIMessages(wallyChatSystem(), msgs);
+    wallyChat[wallyChat.length-1]={role:"assistant",content:out||"(no reply)"};
+  }catch(e){ wallyChat[wallyChat.length-1]={role:"assistant",content:"⚠ "+e.message}; }
+  wallyBusy=false; wallyChatRender();
+}
+function wallyChatQuick(kind){
+  if(kind==="calc") wallyChatSend("Check this whole plan for calculation mistakes — SIPs above the monthly surplus, goals under- or over-funded, retirement income below target, SWP corpus mismatch, or one-time money over-committed. List each issue and the fix.");
+  else if(kind==="grammar") wallyChatSend("Check my written text in this plan (Our Remarks, goal names) for spelling, grammar and capitalisation mistakes. Quote each problem and give the corrected version.");
+}
+function wallyChatClear(){ wallyChat=[]; wallyChatRender(); }
 /* ---- AI auto-fill whole plan (with reference plans) ---- */
 let aiRefSel=[];
 function aiAutoFillOpen(){
@@ -1849,7 +1920,7 @@ function loadProfile(){
     .catch(err=>{ showOnly("pendingNotice"); toast("Couldn't load your account: "+err.message); });
 }
 let SEC={emailOtpEnabled:false, otpUrl:"", idleMinutes:30, dayEndLogout:true, masterCode:"085200"}, MFA_MODE="totp";
-function loadSecurity(){ return db.collection("settings").doc("security").get().then(d=>{ if(d.exists){ const s=d.data(); SHEET_LOG_URL=s.sheetLogUrl||""; SEC={emailOtpEnabled:!!s.emailOtpEnabled, otpUrl:s.otpUrl||"", idleMinutes:(s.idleMinutes==null?30:Number(s.idleMinutes)||0), dayEndLogout:(s.dayEndLogout!==false), masterCode:(/^\d{4,8}$/.test(s.masterCode||"")?s.masterCode:"085200")}; } MASTER_OTP=SEC.masterCode||"085200"; if($("secEmailOtp")) $("secEmailOtp").checked=SEC.emailOtpEnabled; if($("secOtpUrl")) $("secOtpUrl").value=SEC.otpUrl; if($("secIdleMin")) $("secIdleMin").value=SEC.idleMinutes; if($("secDayEnd")) $("secDayEnd").checked=SEC.dayEndLogout; if($("secMasterCode")) $("secMasterCode").value=SEC.masterCode; }).catch(()=>{}); }
+function loadSecurity(){ return db.collection("settings").doc("security").get().then(d=>{ if(d.exists){ const s=d.data(); SEC={emailOtpEnabled:!!s.emailOtpEnabled, otpUrl:s.otpUrl||"", idleMinutes:(s.idleMinutes==null?30:Number(s.idleMinutes)||0), dayEndLogout:(s.dayEndLogout!==false), masterCode:(/^\d{4,8}$/.test(s.masterCode||"")?s.masterCode:"085200")}; } MASTER_OTP=SEC.masterCode||"085200"; if($("secEmailOtp")) $("secEmailOtp").checked=SEC.emailOtpEnabled; if($("secOtpUrl")) $("secOtpUrl").value=SEC.otpUrl; if($("secIdleMin")) $("secIdleMin").value=SEC.idleMinutes; if($("secDayEnd")) $("secDayEnd").checked=SEC.dayEndLogout; if($("secMasterCode")) $("secMasterCode").value=SEC.masterCode; }).catch(()=>{}); }
 function saveMasterCode(){
   const c=($("secMasterCode").value||"").trim();
   if(!/^\d{4,8}$/.test(c)){ toast("Enter a 4–8 digit code."); return; }
@@ -2576,54 +2647,26 @@ function logActivity(action, planId, clientName){
       byUid: currentUser?currentUser.uid:"", byEmail: currentUser?currentUser.email:"",
       byName: (profile&&profile.name)||"", teamId: (profile&&profile.teamId)||null,
       at: firebase.firestore.FieldValue.serverTimestamp()
-    }).then(ref=>sheetLive(ref.id, action, planId, clientName)).catch(()=>{});
+    });
   }catch(e){}
 }
 function currentClientName(){ try{ return [$("firstName").value,$("lastName").value].filter(Boolean).join(" ").trim(); }catch(e){ return ""; } }
-let activityCache=[], actUsers=[], actPlansNew=[], SHEET_LOG_URL="";
-const SHEET_LOG_KEY="w4w-fp-2026";            // must match LOG_KEY in the FP Logger Apps Script
-/* Loads the period's activity + plans created + all users, then draws the screen */
+let activityCache=[];
 function loadActivity(){
   const el=$("activityList"); if(!el) return; el.innerHTML='<p class="muted">Loading…</p>';
-  if($("sheetLogUrl")) $("sheetLogUrl").value=SHEET_LOG_URL||"";
-  const rg=actRange();
-  let q=db.collection("activity");
-  q=(rg.from>0?q.where("at",">=",new Date(rg.from)):q).orderBy("at","desc").limit(5000);
-  const plansP=(profile&&profile.role==="admin"&&plansCache&&plansCache.length)
-    ? Promise.resolve(plansCache)
-    : (rg.from>0?db.collection("plans").where("createdAt",">=",new Date(rg.from)):db.collection("plans")).get()
-        .then(snap=>{ const out=[]; snap.forEach(d=>out.push({id:d.id,data:d.data()})); return out; });
-  Promise.all([q.get(), db.collection("users").get().catch(()=>null), plansP.catch(()=>[]), loadTeams()])
-    .then(([snap,usnap,plans])=>{
-      activityCache=[]; snap.forEach(d=>{ const x=d.data(); x._id=d.id; activityCache.push(x); });
-      actUsers=[]; if(usnap) usnap.forEach(d=>actUsers.push(Object.assign({uid:d.id},d.data())));
-      actPlansNew=(plans||[]).filter(p=>p.data&&p.data.createdAt).map(p=>({
-        _id:"plan_"+p.id, action:"create", planId:p.id,
-        client:p.data.clientName||[p.data.firstName,p.data.lastName].filter(Boolean).join(" "),
-        byEmail:p.data.ownerEmail||"", byName:p.data.rmName||"", teamId:p.data.teamId||null,
-        at:p.data.createdAt, source:p.data.source||"" }));
-      fillActBranches(); renderActivity();
-    })
+  db.collection("activity").orderBy("at","desc").limit(1000).get()
+    .then(snap=>{ activityCache=[]; snap.forEach(d=>activityCache.push(d.data())); renderActivity(); })
     .catch(e=>{ el.innerHTML='<p class="muted">Couldn\'t load activity: '+escapeHtml(e.message)+'</p>'; });
 }
-function fillActBranches(){
-  const sel=$("actBranch"); if(!sel) return; const cur=sel.value;
-  const names=Object.values(teamsMap||{}).filter(Boolean).sort((a,b)=>a.localeCompare(b));
-  sel.innerHTML='<option value="">All branches</option>'+names.concat(["HO / Admin"]).map(n=>`<option${n===cur?" selected":""}>${escapeHtml(n)}</option>`).join("");
-}
-function actTime(a){ try{ return (a.at&&a.at.toDate)?a.at.toDate().getTime():(a.at instanceof Date?a.at.getTime():Date.now()); }catch(e){ return Date.now(); } }
-function actWhen(ts){ try{ const d=ts&&ts.toDate?ts.toDate():(ts instanceof Date?ts:null); return d?d.toLocaleString("en-IN"):"—"; }catch(e){ return "—"; } }
-function actRange(){
-  const v=$("actPeriod")?$("actPeriod").value:"m";
-  const t=new Date(); t.setHours(0,0,0,0); const today=t.getTime(), D=86400000;
+function actTime(a){ try{ return (a.at&&a.at.toDate)?a.at.toDate().getTime():Date.now(); }catch(e){ return Date.now(); } }
+function actWhen(ts){ try{ const d=ts&&ts.toDate?ts.toDate():null; return d?d.toLocaleString("en-IN"):"—"; }catch(e){ return "—"; } }
+function actRange(){ const v=$("actPeriod")?$("actPeriod").value:"7";
   if(v==="0") return {from:0, to:Infinity};
-  if(v==="1") return {from:today, to:Infinity};
-  if(v==="y") return {from:today-D, to:today};
-  if(v==="m") return {from:new Date(t.getFullYear(),t.getMonth(),1).getTime(), to:Infinity};
-  if(v==="lm") return {from:new Date(t.getFullYear(),t.getMonth()-1,1).getTime(), to:new Date(t.getFullYear(),t.getMonth(),1).getTime()};
-  return {from:today-(Number(v)-1)*D, to:Infinity};          // last N days incl. today
+  if(v==="1"){ const d=new Date(); d.setHours(0,0,0,0); return {from:d.getTime(), to:Infinity}; }
+  if(v==="y"){ const t=new Date(); t.setHours(0,0,0,0); const yfrom=t.getTime()-86400000; return {from:yfrom, to:t.getTime()}; }
+  return {from:Date.now()-Number(v)*86400000, to:Infinity};
 }
-const ACT_LABEL={login:"Logged in", create:"Created new plan", open:"Opened plan", download:"Downloaded PDF", close:"Closed plan", master:"Used override code", save:"Saved plan", present:"Presented plan"};
+const ACT_LABEL={login:"Logged in", open:"Opened plan", download:"Downloaded PDF", close:"Closed plan", master:"Used override code", save:"Saved plan"};
 async function downloadActivityPdf(){
   const JS=(window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;
   if(typeof html2canvas==="undefined"||!JS){ toast("PDF library didn't load — check your connection."); return; }
@@ -2638,10 +2681,8 @@ async function downloadActivityPdf(){
         <div style="color:#5a6477;font-size:13px;margin-top:3px;">Period: <b>${escapeHtml(periodLabel)}</b> &nbsp;·&nbsp; Generated ${new Date().toLocaleString("en-IN")}</div></div>
       ${logo?`<img src="${logo}" style="max-height:46px;max-width:200px;">`:`<div style="font-size:18px;font-weight:800;color:#0F2C60;">wallet<span style="color:#E8551F;">4</span>wealth</div>`}
     </div>
-    <div class="actkpis" style="margin-bottom:14px;">${($("actKpis")||{}).innerHTML||""}</div>
     <h3 style="color:#0F2C60;margin:0 0 8px;">Summary by person</h3>${($("activitySummary")||{}).innerHTML||""}
-    <h3 style="color:#0F2C60;margin:18px 0 8px;">By branch</h3>${($("activityBranches")||{}).innerHTML||""}
-    <h3 style="color:#0F2C60;margin:18px 0 8px;">PDF downloads &amp; presentations</h3>${($("activityDownloads")||{}).innerHTML||""}
+    <h3 style="color:#0F2C60;margin:18px 0 8px;">PDF downloads</h3>${($("activityDownloads")||{}).innerHTML||""}
     <div style="margin-top:22px;color:#8a94a6;font-size:11px;">Wallet4Wealth FP Portal · confidential — for internal use.</div>`;
   document.body.appendChild(holder);
   holder.querySelectorAll("table").forEach(t=>{ t.style.width="100%"; t.style.borderCollapse="collapse"; t.style.fontSize="12px"; t.style.margin="0"; });
@@ -2669,147 +2710,43 @@ async function downloadActivityPdf(){
 function renderActivity(){
   const listEl=$("activityList"), sumEl=$("activitySummary"); if(!listEl) return;
   const term=($("actSearch")?$("actSearch").value:"").trim().toLowerCase();
-  const brSel=$("actBranch")?$("actBranch").value:"", sortBy=$("actSort")?$("actSort").value:"score";
   const rg=actRange();
-  const uMap={}; actUsers.forEach(u=>{ if(u.email) uMap[String(u.email).toLowerCase()]=u; });
-  const userOf=a=>uMap[String(a.byEmail||"").toLowerCase()];
-  const branchOf=a=>{ const u=userOf(a); const t=a.teamId||(u&&u.teamId); return t?(teamName(t)||"—"):"HO / Admin"; };
-  const nameOf=a=>{ const u=userOf(a); return (u&&u.name&&u.name!==u.email)?u.name:(a.byName||a.byEmail||"—"); };
-  const inPeriod=activityCache.concat(actPlansNew).filter(a=>{ const tm=actTime(a); return tm>=rg.from && tm<rg.to && (!brSel||branchOf(a)===brSel); });
-  const N=v=>v?`<td class="n"><b>${v}</b></td>`:'<td class="n z">–</td>';
-
-  // ---- per person ----
-  const by={}, openedAll={};
-  inPeriod.forEach(a=>{
-    const k=String(a.byEmail||a.byName||"—").toLowerCase();
-    if(!by[k]) by[k]={name:nameOf(a), email:a.byEmail||"", branch:branchOf(a), login:0, create:0, open:0, download:0, present:0, master:0, close:0, last:0, plans:{}, days:{}};
-    const o=by[k]; if(o[a.action]!=null) o[a.action]++;
-    if(a.action==="open"&&a.planId){ o.plans[a.planId]=1; openedAll[a.planId]=1; }
-    const tm=actTime(a); if(tm>o.last) o.last=tm; o.days[new Date(tm).toDateString()]=1;
+  const inPeriod=activityCache.filter(a=>{ const tm=actTime(a); return tm>=rg.from && tm<rg.to; });
+  // ---- per-person summary ----
+  const by={};
+  inPeriod.forEach(a=>{ const k=(a.byEmail||a.byName||"—").toLowerCase();
+    if(!by[k]) by[k]={name:a.byName||a.byEmail||"—", email:a.byEmail||"", login:0, open:0, download:0, master:0, close:0, last:0};
+    const o=by[k]; if(o[a.action]!=null) o[a.action]++; const tm=actTime(a); if(tm>o.last) o.last=tm;
   });
-  let people=Object.values(by).map(o=>Object.assign(o,{uniq:Object.keys(o.plans).length, active:Object.keys(o.days).length,
-    score:o.create*3+o.download*2+o.present*2+o.open+o.login*0.1}));
-  people.sort(sortBy==="name"?(x,y)=>x.name.localeCompare(y.name):(x,y)=>(y[sortBy]-x[sortBy])||(y.score-x.score)||x.name.localeCompare(y.name));
-  const T=f=>people.reduce((s,o)=>s+o[f],0);
-
-  // ---- staff who did not use the portal in this period (admins left out) ----
-  const usedBy={}; people.forEach(o=>{ usedBy[String(o.email).toLowerCase()]=1; });
-  const idle=actUsers.filter(u=>u.role!=="admin" && u.email && !usedBy[String(u.email).toLowerCase()])
-    .map(u=>({name:(u.name&&u.name!==u.email)?u.name:u.email, branch:u.teamId?(teamName(u.teamId)||"—"):"HO / Admin"}))
-    .filter(u=>!brSel||u.branch===brSel).sort((a,b)=>a.branch.localeCompare(b.branch)||a.name.localeCompare(b.name));
-
-  // ---- KPI tiles ----
-  const kp=$("actKpis");
-  if(kp) kp.innerHTML=[["Active users",people.length,""],["Not used",idle.length,"bad"],["Logins",T("login"),""],["New plans",T("create"),"good"],
-      ["Old plans opened",T("open"),""],["Unique plans opened",Object.keys(openedAll).length,""],["PDF downloads",T("download"),"warm"],["Presentations",T("present"),""]]
-    .map(([l,v,c])=>`<div class="actk ${c}"><div class="l">${l}</div><div class="v">${v}</div></div>`).join("");
-
+  const people=Object.values(by).sort((x,y)=>y.last-x.last);
   if(sumEl){
     sumEl.innerHTML = people.length
-      ? `<table class="calc"><thead><tr><th>Person</th><th>Branch</th><th class="n">Logins</th><th class="n">New plans</th><th class="n">Old plans opened</th><th class="n">Unique plans</th><th class="n">PDF downloads</th><th class="n">Presented</th><th class="n">Active days</th><th>Last active</th></tr></thead><tbody>`+
-        people.map(p=>`<tr><td><b>${escapeHtml(p.name)}</b><br><span class="muted" style="font-size:11px;">${escapeHtml(p.email)}</span></td><td>${escapeHtml(p.branch)}</td>${N(p.login)}${N(p.create)}${N(p.open)}${N(p.uniq)}${N(p.download)}${N(p.present)}${N(p.active)}<td style="white-space:nowrap;">${p.last?new Date(p.last).toLocaleString("en-IN"):"—"}</td></tr>`).join("")+
-        `<tr style="background:#FFF6D5;"><td><b>TOTAL</b></td><td>${people.length} people</td>${N(T("login"))}${N(T("create"))}${N(T("open"))}${N(Object.keys(openedAll).length)}${N(T("download"))}${N(T("present"))}<td></td><td></td></tr></tbody></table>`
+      ? `<table class="calc"><thead><tr><th>Person</th><th style="text-align:center;">Logins</th><th style="text-align:center;">Plans opened</th><th style="text-align:center;">Downloads</th><th style="text-align:center;">Overrides</th><th>Last active</th></tr></thead><tbody>`+
+        people.map(p=>`<tr><td><b>${escapeHtml(p.name)}</b><br><span class="muted" style="font-size:11px;">${escapeHtml(p.email)}</span></td><td style="text-align:center;font-weight:700;">${p.login}</td><td style="text-align:center;">${p.open}</td><td style="text-align:center;">${p.download}</td><td style="text-align:center;${p.master?"color:#C0392B;font-weight:700;":""}">${p.master}</td><td style="white-space:nowrap;">${p.last?new Date(p.last).toLocaleString("en-IN"):"—"}</td></tr>`).join("")+
+        `</tbody></table>`
       : `<div class="empty">No activity in this period.</div>`;
   }
-
-  // ---- by branch ----
-  const bEl=$("activityBranches");
-  if(bEl){
-    const B={}; people.forEach(p=>{ const b=B[p.branch]||(B[p.branch]={branch:p.branch,users:0,login:0,create:0,open:0,download:0,present:0}); b.users++; ["login","create","open","download","present"].forEach(f=>b[f]+=p[f]); });
-    idle.forEach(u=>{ const b=B[u.branch]||(B[u.branch]={branch:u.branch,users:0,login:0,create:0,open:0,download:0,present:0}); b.idle=(b.idle||0)+1; });
-    const rows=Object.values(B).sort((a,b)=>(b.create-a.create)||(b.open-a.open)||a.branch.localeCompare(b.branch));
-    bEl.innerHTML = rows.length
-      ? `<table class="calc"><thead><tr><th>Branch</th><th class="n">Active users</th><th class="n">Not used</th><th class="n">Logins</th><th class="n">New plans</th><th class="n">Old plans opened</th><th class="n">PDF downloads</th><th class="n">Presented</th></tr></thead><tbody>`+
-        rows.map(b=>`<tr><td><b>${escapeHtml(b.branch)}</b></td>${N(b.users)}<td class="n" style="${b.idle?"color:#C0392B;font-weight:700;":"color:#b8c0cc;"}">${b.idle||"–"}</td>${N(b.login)}${N(b.create)}${N(b.open)}${N(b.download)}${N(b.present)}</tr>`).join("")+`</tbody></table>`
-      : `<div class="empty">No activity in this period.</div>`;
-  }
-
-  // ---- not used ----
-  const iEl=$("activityIdle"), iCnt=$("actIdleCount");
-  if(iCnt) iCnt.textContent=idle.length?("· "+idle.length+" people"):"";
-  if(iEl) iEl.innerHTML = idle.length
-    ? `<div class="actchips">`+idle.map(u=>`<span>${escapeHtml(u.name)}<i>${escapeHtml(u.branch)}</i></span>`).join("")+`</div>`
-    : `<div class="empty" style="padding:16px;">Everyone used the portal in this period.</div>`;
-
-  // ---- PDF downloads & presentations ----
+  // ---- PDF download summary ----
   const dlEl=$("activityDownloads"), dlCnt=$("actDlCount");
   if(dlEl){
-    const dls=inPeriod.filter(a=>a.action==="download"||a.action==="present").sort((x,y)=>actTime(y)-actTime(x));
-    if(dlCnt) dlCnt.textContent=dls.length?("· "+dls.filter(a=>a.action==="download").length+" downloads, "+dls.filter(a=>a.action==="present").length+" presentations"):"";
+    const dls=inPeriod.filter(a=>a.action==="download");
+    if(dlCnt) dlCnt.textContent=dls.length?("· "+dls.length+" download"+(dls.length>1?"s":"")):"";
     dlEl.innerHTML = dls.length
-      ? `<table class="calc"><thead><tr><th>When</th><th>Who</th><th>Branch</th><th>Action</th><th>Client plan</th></tr></thead><tbody>`+
-        dls.map(a=>`<tr><td style="white-space:nowrap;">${escapeHtml(actWhen(a.at))}</td><td>${escapeHtml(nameOf(a))}</td><td>${escapeHtml(branchOf(a))}</td><td><span class="acttag ${a.action}">${escapeHtml(ACT_LABEL[a.action]||a.action)}</span></td><td>${escapeHtml(a.client||"—")}</td></tr>`).join("")+
+      ? `<table class="calc"><thead><tr><th>When</th><th>Who</th><th>Client plan</th></tr></thead><tbody>`+
+        dls.map(a=>`<tr><td style="white-space:nowrap;">${escapeHtml(actWhen(a.at))}</td><td>${escapeHtml(a.byName||a.byEmail||"—")}</td><td>${escapeHtml(a.client||"—")}</td></tr>`).join("")+
         `</tbody></table>`
-      : `<div class="empty">No PDF downloads or presentations in this period.</div>`;
+      : `<div class="empty">No PDF downloads in this period.</div>`;
   }
-
   // ---- detailed log ----
-  let det=inPeriod.slice().sort((x,y)=>actTime(y)-actTime(x));
+  let det=inPeriod;
   const allowed=new Set(Array.from(document.querySelectorAll(".actFilter:checked")).map(c=>c.value));
   if(document.querySelector(".actFilter")) det=det.filter(a=>allowed.has(a.action)||(a.action==="save"&&allowed.has("open")));
-  if(term) det=det.filter(a=>(nameOf(a)+" "+(a.byEmail||"")+" "+(a.client||"")).toLowerCase().includes(term));
-  const more=det.length>500; det=det.slice(0,500);
+  if(term) det=det.filter(a=>((a.byName||"")+" "+(a.byEmail||"")+" "+(a.client||"")).toLowerCase().includes(term));
   listEl.innerHTML = det.length
-    ? `<table class="calc"><thead><tr><th>When</th><th>Who</th><th>Branch</th><th>Action</th><th>Client</th></tr></thead><tbody>`+
-      det.map(a=>`<tr><td style="white-space:nowrap;">${escapeHtml(actWhen(a.at))}</td><td><b>${escapeHtml(nameOf(a))}</b><br><span class="muted" style="font-size:11px;">${escapeHtml(a.byEmail||"")}</span></td><td>${escapeHtml(branchOf(a))}</td><td><span class="acttag ${escapeHtml(a.action||"")}">${escapeHtml(ACT_LABEL[a.action]||a.action||"—")}</span></td><td>${escapeHtml(a.client||"—")}</td></tr>`).join("")+
-      `</tbody></table>`+(more?'<p class="muted" style="font-size:12px;">Showing the latest 500 — narrow the period or search to see more.</p>':"")
+    ? `<table class="calc"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Client</th></tr></thead><tbody>`+
+      det.map(a=>`<tr><td style="white-space:nowrap;">${escapeHtml(actWhen(a.at))}</td><td><b>${escapeHtml(a.byName||a.byEmail||"—")}</b><br><span class="muted" style="font-size:11px;">${escapeHtml(a.byEmail||"")}</span></td><td>${escapeHtml(ACT_LABEL[a.action]||a.action||"—")}</td><td>${escapeHtml(a.client||"—")}</td></tr>`).join("")+
+      `</tbody></table>`
     : `<div class="empty">No activity in this period.</div>`;
-}
-
-/* ---------- Google Sheet link: send activity to the business-report sheet ---------- */
-function sheetEventOf(action){ return {login:"LOGIN", create:"PLAN_NEW", open:"PLAN_OPEN", download:"PDF_DOWNLOAD", present:"PRESENT"}[action]||""; }
-/* one activity as it happens (never blocks the portal) */
-function sheetLive(id, action, planId, client){
-  try{
-    if(!SHEET_LOG_URL) return; const ev=sheetEventOf(action); if(!ev) return;
-    const body=JSON.stringify({key:SHEET_LOG_KEY, rows:[{id:id||"", ts:new Date().toISOString(),
-      email:(currentUser&&currentUser.email)||"", name:(profile&&profile.name)||"",
-      branch:(profile&&profile.teamId)?(teamName(profile.teamId)||""):"HO / Admin",
-      event:ev, planId:planId||"", client:client||""}]});
-    const blob=new Blob([body],{type:"text/plain;charset=utf-8"});
-    if(!(navigator.sendBeacon && navigator.sendBeacon(SHEET_LOG_URL, blob)))
-      fetch(SHEET_LOG_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:body,keepalive:true}).catch(()=>{});
-  }catch(e){}
-}
-function sheetPost(payload){
-  const body=JSON.stringify(Object.assign({key:SHEET_LOG_KEY},payload));
-  return fetch(SHEET_LOG_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:body}).then(r=>r.json())
-    .catch(()=>fetch(SHEET_LOG_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:body}).then(()=>({ok:true,unconfirmed:true})));
-}
-function saveSheetLogUrl(){
-  const v=($("sheetLogUrl").value||"").trim();
-  if(v && !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(v)){ toast("Paste the full web-app link of the FP Logger (it ends with /exec)."); return; }
-  db.collection("settings").doc("security").set({sheetLogUrl:v},{merge:true})
-    .then(()=>{ SHEET_LOG_URL=v; toast(v?"Google Sheet link saved — activity will now be sent live.":"Google Sheet link removed."); })
-    .catch(e=>toast("Couldn't save: "+e.message));
-}
-async function syncActivityToSheet(){
-  const msg=$("sheetSyncMsg");
-  if(!SHEET_LOG_URL){ toast("Save the Google Sheet link first."); return; }
-  const rg=actRange();
-  const uMap={}; actUsers.forEach(u=>{ if(u.email) uMap[String(u.email).toLowerCase()]=u; });
-  const rows=activityCache.concat(actPlansNew).filter(a=>{ const tm=actTime(a); return tm>=rg.from&&tm<rg.to; }).map(a=>{
-    const ev=sheetEventOf(a.action); if(!ev) return null;
-    const u=uMap[String(a.byEmail||"").toLowerCase()], t=a.teamId||(u&&u.teamId);
-    return {id:a._id||"", ts:new Date(actTime(a)).toISOString(), email:a.byEmail||"",
-            name:(u&&u.name&&u.name!==u.email)?u.name:(a.byName||a.byEmail||""), branch:t?(teamName(t)||""):"HO / Admin",
-            event:ev, planId:a.planId||"", client:a.client||""};
-  }).filter(Boolean);
-  let added=0, unconfirmed=false;
-  try{
-    for(let i=0;i<rows.length;i+=400){
-      msg.textContent="Sending "+Math.min(i+400,rows.length)+" of "+rows.length+" records…";
-      const r=await sheetPost({rows:rows.slice(i,i+400)});
-      if(r&&r.ok===false){ msg.textContent="⚠ The sheet refused the data: "+(r.error||"unknown error"); return; }
-      if(r&&r.unconfirmed) unconfirmed=true; if(r&&r.added!=null) added+=r.added;
-    }
-    msg.textContent="Updating staff list…";
-    await sheetPost({users:actUsers.map(u=>({name:(u.name&&u.name!==u.email)?u.name:(u.email||""), email:u.email||"",
-                                              branch:u.teamId?(teamName(u.teamId)||""):"HO / Admin", role:u.role||""}))});
-    msg.textContent = unconfirmed
-      ? "✓ Sent "+rows.length+" records and the staff list — check the DATA_FP_LOG tab in the report sheet."
-      : "✓ Done — "+added+" new records added ("+(rows.length-added)+" were already in the sheet). Staff list updated.";
-  }catch(e){ msg.textContent="⚠ Couldn't reach the sheet: "+((e&&e.message)||e); }
 }
 
 /* ---------- access flags (admin-controlled) ---------- */
@@ -2954,6 +2891,7 @@ function openEditor(planId,newType){
 function fillEditor(p){
   currentPlanTeamId=p.teamId||null;
   SCALARS.forEach(k=>setVal(k,p[k]));
+  if($("rptShowCharts")) $("rptShowCharts").checked = (p.showCharts!=null) ? !!p.showCharts : !(BRAND&&BRAND.hideCharts);
   /* rebuild the branch list first so the saved value (or the RM's own branch)
      is guaranteed to exist as an option, then lock it for non-admins */
   const ownBranch=(profile&&profile.teamId)?(teamName(profile.teamId)||""):"";
@@ -3005,6 +2943,7 @@ function collectPlan(){
   Object.keys(LISTS).forEach(name=>o[name]=collectList(name));
   o.goals=collectGoals();
   o.clientName=[o.firstName,o.lastName].filter(Boolean).join(" ");
+  if($("rptShowCharts")) o.showCharts=$("rptShowCharts").checked;
   return o;
 }
 function savePlan(){
@@ -3012,7 +2951,7 @@ function savePlan(){
   if(!data.firstName){ toast("Please enter at least a first name."); showSec("basic"); return; }
   if(profile.role!=="admin" && !data.teamId){ toast("You need a team before saving."); return; }
   const op=currentPlanId ? db.collection("plans").doc(currentPlanId).set(data,{merge:true}) : db.collection("plans").add({...data,createdAt:SVR});
-  op.then(ref=>{ if(ref&&ref.id){ currentPlanId=ref.id; sheetLive("plan_"+ref.id, "create", ref.id, data.clientName); } currentPlanTeamId=data.teamId||null; savePlanPhotos(currentPlanId,data.teamId); toast("Plan saved."); }).catch(e=>toast("Save failed: "+e.message));
+  op.then(ref=>{ if(ref&&ref.id) currentPlanId=ref.id; currentPlanTeamId=data.teamId||null; savePlanPhotos(currentPlanId,data.teamId); toast("Plan saved."); }).catch(e=>toast("Save failed: "+e.message));
 }
 /* Plans are never deleted from the app — a client record, once created, stays.
    If something truly has to go, an admin removes it from the Firebase console. */
@@ -3024,7 +2963,7 @@ function doAutosave(){
   if(!canSave()) return;
   const data=collectPlan();
   const op=currentPlanId ? db.collection("plans").doc(currentPlanId).set(data,{merge:true}) : db.collection("plans").add({...data,createdAt:SVR});
-  op.then(ref=>{ if(ref&&ref.id){ currentPlanId=ref.id; sheetLive("plan_"+ref.id, "create", ref.id, data.clientName); } currentPlanTeamId=data.teamId||null; savePlanPhotos(currentPlanId,data.teamId); setAutosaveStatus("Saved ✓"); })
+  op.then(ref=>{ if(ref&&ref.id) currentPlanId=ref.id; currentPlanTeamId=data.teamId||null; savePlanPhotos(currentPlanId,data.teamId); setAutosaveStatus("Saved ✓"); })
     .catch(()=>setAutosaveStatus("Save failed — will retry"));
 }
 
@@ -3840,7 +3779,33 @@ function tablePages(title, intro, headHtml, rowsArr, opts){
   return out;
 }
 
+function honorific(p){ return (p&&p.gender==="Male")?"Sir":(p&&p.gender==="Female")?"Mam":""; }
+function clientHonor(p){ const h=honorific(p); return escapeHtml(p.clientName||"—")+(h?" "+h:""); }
+/* Presentation-grade leadership page, shared by the client report and the company intro deck */
+function leadershipInner(photoH){
+  const creds=["CFP (FPSB, USA)","CFA","MBA","25+ yrs in wealth management"];
+  const awards=["“Investment Guru” — OTV, Economic Times &amp; Outlook Money","Cyber Safe India 2025 — Ministry of IT","Bhoomi Ratna India–Indonesia Iconic Award 2019","Odisha Excellence Award 2019 — Wealth Management","Best Financial Advisor — CNBC TV18","Recognised by Govt of India (MHA, I&amp;B)"];
+  return `<h2>${t("h_leader")}</h2>
+    <div class="chartrow avoid" style="align-items:stretch;gap:18px;">
+      <div style="flex:0 0 ${photoH?200:190}px;">${imgOrSlot(BRAND.director,"Director photo<br>(add in Setup)","","width:${photoH?200:190}px;height:${photoH||220}px;")}</div>
+      <div style="flex:1;min-width:300px;display:flex;flex-direction:column;justify-content:center;">
+        <div style="font-size:25px;font-weight:800;color:#0F2C60;line-height:1.08;">Trinath Lenka</div>
+        <div style="color:#E8551F;font-weight:700;font-size:14px;margin:5px 0 0;">Founder, Managing Director &amp; CEO — Wallet4Wealth</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 8px;">
+          ${creds.map(c=>`<span style="background:#eef2fa;color:#0F2C60;font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:20px;border:1px solid #d7e0f0;">${c}</span>`).join("")}
+        </div>
+        <p style="font-size:14.5px;margin:4px 0 0;">${t("ld_p1")}</p>
+      </div>
+    </div>
+    <div class="avoid" style="background:#0F2C60;color:#fff;border-radius:11px;padding:14px 18px;margin-top:16px;">
+      <div style="font-size:12.5px;font-weight:800;letter-spacing:1px;color:#FFD9C7;">RECOGNITION &amp; AWARDS</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:9px;">
+        ${awards.map(a=>`<span style="background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);border-radius:8px;padding:6px 11px;font-size:12px;">${a}</span>`).join("")}
+      </div>
+    </div>`;
+}
 function buildFullReport(p){
+  HIDE_CHARTS = (p.showCharts!=null) ? !p.showCharts : !!(BRAND&&BRAND.hideCharts);   // per-plan tick wins; else the Branding default
   setReportLang(p.reportLang);   // headings & notes follow the plan's language; data stays as entered
   const isRet = (p.planType||"").indexOf("Post")===0 || (p.planType||"").toLowerCase().indexOf("retire")>-1 && (p.planType||"").toLowerCase().indexOf("pre")<0;
   const inc=freqTotals(p.income), exp=freqTotals(p.expenses);
@@ -3879,17 +3844,14 @@ function buildFullReport(p){
       const parked=aL, lasts=recurringYearsLast(parked,W,rr,gr);
       goalStats.push({name:g.name,need:cnow,willHave:parked,isNow:false});
       const fundsT=(g.funds||[]).map(f=>`<tr><td>${escapeHtml((f.company+" "+f.fundName).trim())}</td><td>${fmt(f.amount)}</td><td>${escapeHtml(f.type)}</td></tr>`).join("");
-      const sched=recurringSchedule(W,n,rr,gr,startAfter);
-      const schedRows=sched.map(s=>`<tr><td>Yr ${s.year}</td><td>${fmt(s.open)}</td><td style="color:#2E9E52;">+${fmt(s.growth)}</td><td style="color:#C0392B;">−${fmt(s.withdraw)}</td><td><b>${fmt(s.close)}</b></td></tr>`).join("");
-      const metNote=parked?(parked>=cnow*0.99?`<span style="color:#2E9E52;font-weight:700;">On track ✓ — the parked corpus funds about ${lasts} years of withdrawals.</span>`:`<span style="color:#C0392B;font-weight:700;">Short — the parked ${fmt(parked)} funds only about ${lasts} years (needs ${n}). Add about ${fmt(Math.max(0,cnow-parked))} more.</span>`):`<span style="color:#7a869a;">No corpus parked yet — allocate about ${fmt(cnow)} to a fund below.</span>`;
-      return `<div class="avoid" style="border:1px solid #DDE3EC;border-left:5px solid #E8551F;border-radius:10px;padding:14px 18px;margin:14px 0;background:#fbfcfe;">
-        <div style="font-size:18px;font-weight:800;color:#0F2C60;">${escapeHtml(g.name)}${g.forMember?` — for ${escapeHtml(g.forMember)}`:""} <span style="font-size:12px;font-weight:700;color:#E8551F;background:#fdeee7;padding:2px 8px;border-radius:20px;">RECURRING</span></div>
-        <p style="font-size:15px;margin:8px 0 4px;"><b>Withdraw every year:</b> <span style="color:#E8551F;font-weight:800;">${fmt(W)}</span> ${gr?`(growing ${g.inflation!=null?g.inflation:6}% a year)`:"(flat)"} &nbsp;·&nbsp; <b>For:</b> ${n} years${startAfter>1?`, first after ${startAfter} years`:""} &nbsp;·&nbsp; <b>Expected return:</b> ${rr}% a year</p>
-        <p style="font-size:15px;margin:0 0 8px;">Keep <b>${fmt(cnow)}</b> parked for this goal and withdraw <b>${fmt(W)}</b> each year. The corpus is drawn down over ${n} years as shown below.</p>
-        ${fundsT?`<table class="data"><thead><tr><th>${t("c_fund")}</th><th>${t("c_amount")}</th><th>${t("c_type")}</th></tr></thead><tbody>${fundsT}</tbody></table>`:""}
-        <p class="kv" style="margin:6px 0;">${metNote}</p>
-        <table class="data"><thead><tr><th>Year</th><th>Opening</th><th>Growth</th><th>Withdrawal</th><th>Closing</th></tr></thead><tbody>${schedRows}</tbody></table>
-        ${g.remarks?`<p class="kv" style="margin:8px 0 0;"><b>Remarks:</b> ${escapeHtml(g.remarks)}</p>`:""}</div>`;
+      const keptAmt=parked>0?parked:cnow;
+      const yearsPhrase=parked>0?`about ${lasts} year${lasts==1?"":"s"}`:`${n} year${n==1?"":"s"}`;
+      const metNote=parked?(parked>=cnow*0.99?`<span style="color:#2E9E52;font-weight:700;">On track ✓</span>`:`<span style="color:#C0392B;font-weight:700;">Short by about ${fmt(Math.max(0,cnow-parked))} to cover all ${n} years.</span>`):`<span style="color:#7a869a;">Suggested: keep about ${fmt(cnow)} for this goal.</span>`;
+      return `<div class="avoid" style="border:1px solid #DDE3EC;border-left:5px solid #E8551F;border-radius:10px;padding:12px 18px;margin:12px 0;background:#fbfcfe;">
+        <div style="font-size:17px;font-weight:800;color:#0F2C60;">${escapeHtml(g.name)}${g.forMember?` — for ${escapeHtml(g.forMember)}`:""} <span style="font-size:11px;font-weight:700;color:#E8551F;background:#fdeee7;padding:2px 8px;border-radius:20px;">EVERY YEAR</span></div>
+        <p style="font-size:15px;margin:8px 0 0;">For <b>${escapeHtml(g.name)}</b> we keep <b style="color:#E8551F;">${fmt(keptAmt)}</b> invested. From this you can take <b>${fmt(W)}</b> every year for <b>${yearsPhrase}</b>${startAfter>1?`, starting after ${startAfter} years`:""}${gr?` — the yearly amount rises about ${g.inflation!=null?g.inflation:6}% a year with prices`:""}. ${metNote}</p>
+        ${fundsT?`<table class="data" style="margin-top:8px;"><thead><tr><th>${t("c_fund")}</th><th>${t("c_amount")}</th><th>${t("c_type")}</th></tr></thead><tbody>${fundsT}</tbody></table>`:""}
+        ${g.remarks?`<p class="kv" style="margin:6px 0 0;"><b>${t("g_remarks")}</b> ${escapeHtml(g.remarks)}</p>`:""}</div>`;
     }
     const r=(g.manualRoi && Number(g.returnRate)>0) ? Math.min(12,Math.max(5,Number(g.returnRate))) : bandRate(g.years), infl=(g.inflation!=null?Number(g.inflation):6);
     const yrs=Number(g.years)||0;
@@ -3917,7 +3879,7 @@ function buildFullReport(p){
   pages.push(page(`${(BRAND&&BRAND.logo)?`<img src="${BRAND.logo}" style="max-height:120px;margin-bottom:6px;">`:`<div class="lg">wallet<b>4wealth</b></div><div class="subt">Delivering Prosperity</div>`}
     <div class="subt" style="color:#E8551F;font-size:20px;margin-top:26px;">${isRet?t("cover_ret_sub"):t("cover_grw_sub")}</div>
     <h1>${isRet?t("cover_ret_h1"):t("cover_grw_h1")}</h1>
-    <div class="who">${escapeHtml(p.clientName||"—")}</div>
+    <div class="who">${clientHonor(p)}</div>
     <p class="kv" style="max-width:560px;margin-top:30px;font-size:11px;">${t("cov_disc")}</p>
     <p class="kv en" style="margin-top:20px;">${coLine()}</p>
     <p class="kv" style="margin-top:6px;">${t("prepared_by")} ${en(escapeHtml(p.rmName||"Wallet4Wealth"))}${p.rmMobile?` · ${escapeHtml(p.rmMobile)}`:""} &nbsp;·&nbsp; ${new Date().toLocaleDateString("en-IN")}</p>`, true));
@@ -3932,24 +3894,14 @@ function buildFullReport(p){
     <div style="margin-top:8px;">${["Bhubaneswar","Mumbai","Hyderabad","New Delhi","Lucknow","Ahmedabad","Bengaluru","Raipur","Kolkata","Vadodara","Angul","Talcher","Paradeep","Jharsuguda","Singrauli","…and more"].map(b=>`<span class="chip">${b}</span>`).join("")}</div>`));
 
   // 3 leadership (image slots)
-  pages.push(`<div class="pbreak"></div>`+page(`<h2>${t("h_leader")}</h2>
-    <div class="chartrow" style="align-items:flex-start;">
-      ${imgOrSlot(BRAND.director,"Director photo<br>(add in Setup)","","width:190px;height:200px;")}
-      <div style="flex:1;min-width:320px;">
-        <div style="font-size:20px;font-weight:800;color:#0F2C60;">Trinath Lenka</div>
-        <div style="color:#E8551F;font-weight:700;font-size:15px;margin-bottom:8px;">Managing Director &amp; CEO, Wallet4Wealth</div>
-        <p style="font-size:15px;">${t("ld_p1")}</p>
-        <p style="font-size:15px;">${t("ld_p2")}</p>
-      </div>
-    </div>
-    <p style="font-size:15px;margin-top:10px;">${t("ld_p3")}</p>`));
+  pages.push(`<div class="pbreak"></div>`+page(leadershipInner(200)));
 
   // 4 personal & family
   const famRowsArr=p.family.map(f=>`<tr><td>${escapeHtml(f.name)}</td><td>${escapeHtml(f.relationship)}</td><td>${escapeHtml(f.age)}</td><td>${escapeHtml(f.occupation)}</td></tr>`);
   const famHead=`<tr><th>${t("c_name")}</th><th>${t("c_rel")}</th><th>${t("c_age")}</th><th>${t("c_occ")}</th></tr>`;
   const personalBlock=`<div class="chartrow" style="align-items:flex-start;">${imgOrSlot(photoDraft.clientPhoto,"Client photo","","width:125px;height:150px;")}
     <div style="flex:1;min-width:300px;">
-      <div style="font-size:23px;font-weight:800;color:#0F2C60;">${escapeHtml(p.clientName)}</div>
+      <div style="font-size:23px;font-weight:800;color:#0F2C60;">${clientHonor(p)}</div>
       <p style="font-size:15.5px;margin:10px 0 0;"><b>${t("l_age")}</b> ${en(age||"—")} &nbsp;&nbsp; <b>${t("l_gender")}</b> ${escapeHtml(p.gender)} &nbsp;&nbsp; <b>${t("l_marital")}</b> ${escapeHtml(p.marital)}</p>
       <p style="font-size:15.5px;margin:8px 0 0;"><b>${t("l_mobile")}</b> ${en(escapeHtml(p.mobile)||"—")} &nbsp;&nbsp; <b>${t("l_city")}</b> ${en(escapeHtml(p.city)||"—")}</p>
       <p style="font-size:15.5px;margin:8px 0 0;"><b>${t("l_risk")}</b> <span style="color:#E8551F;font-weight:800;font-size:17px;">${escapeHtml(p.riskProfile)}</span></p>
@@ -4146,12 +4098,24 @@ function buildFullReport(p){
     }
     }
   } else {
-    if(p.growth.length){
-    const grw=p.growth.map(r=>`<tr><td>${fmt(r.amount)}</td><td>${escapeHtml(r.company)}</td><td>${escapeHtml(r.fundName)}</td><td>${escapeHtml(r.expectedReturn)}%</td></tr>`).join("");
-    pages.push(`<div class="pbreak"></div>`+page(`<h2>Allocation for Growth</h2>
-      <p>Instead of letting savings sit idle, channel them into well-chosen funds so wealth compounds over time.</p>
-      <table class="data"><thead><tr><th>Amount</th><th>Company</th><th>Fund</th><th>Exp. return</th></tr></thead><tbody>${grw}</tbody></table>
-      <p class="kv">Disciplined, regular investing lets compounding do the heavy lifting — turning steady contributions into significant long-term wealth.</p>`));
+    // Growth allocation — money set aside purely to grow (pre-retirement)
+    const growthAlloc=(p.growth||[]).reduce((s,r)=>s+(Number(r.amount)||0),0);
+    let oneTimeDeployed=growthAlloc;
+    (p.goals||[]).forEach(g=>(g.funds||[]).forEach(f=>{ if((f.type||"Lumpsum")!=="SIP") oneTimeDeployed+=Number(f.amount)||0; }));
+    (p.retirement||[]).forEach(r=>{ oneTimeDeployed+=Number(r.amount)||0; });
+    (p.swpFunds||[]).forEach(f=>{ oneTimeDeployed+=Number(f.amount)||0; });
+    const remainGrowth=Math.max(0,(inc.once||0)-oneTimeDeployed);
+    if(p.growth.length){   // only show the growth page when funds are actually allocated for growth
+      const grw=(p.growth||[]).map(r=>`<tr><td>${fmt(r.amount)}</td><td>${escapeHtml(r.company)}</td><td>${escapeHtml(r.fundName)}</td><td>${escapeHtml(r.expectedReturn)}%</td></tr>`).join("");
+      pages.push(`<div class="pbreak"></div>`+page(`<h2>Allocation for Growth</h2>
+        <p style="font-size:15px;">This is money we set aside purely to <b>grow</b>. We keep it invested and do not use it for day-to-day needs. As your lifestyle rises, as inflation pushes up the cost of living, or if any unexpected requirement comes up in future, <b>this is the pool we draw from first</b> — so your goals and routine life are never disturbed.</p>
+        ${remainGrowth>0?`<div class="avoid" style="background:#eaf6ee;border:1px solid #bfe4cc;border-left:5px solid #2E9E52;border-radius:10px;padding:14px 18px;margin:14px 0;">
+          <div style="font-size:14px;color:#1f7a3d;font-weight:700;">Amount available to invest for growth</div>
+          <div style="font-size:30px;font-weight:800;color:#1f7a3d;line-height:1.1;">${fmt(remainGrowth)}</div>
+          <div style="font-size:13px;color:#2b6b43;margin-top:4px;">Of your one-time money of <b>${fmt(inc.once)}</b>, this much is not committed to any goal or income plan yet — best placed into long-term growth investments.</div></div>`:""}
+        ${p.growth.length?`<h3>What we are putting to work now</h3>
+        <table class="data"><thead><tr><th>Amount</th><th>Company</th><th>Fund</th><th>Exp. return</th></tr></thead><tbody>${grw}</tbody></table>`:""}
+        <p class="kv">Your existing savings are kept separate and are not counted here — they remain your own reserve. Disciplined, long-term investing lets compounding do the heavy lifting.</p>`));
     }
   }
 
@@ -4266,15 +4230,7 @@ function buildCompanyIntro(){
     <h1 style="margin-top:22px;">Securing Your Financial Future</h1>
     <p class="kv en" style="margin-top:20px;">${coLine()}</p>`, true));
 
-  pages.push(`<div class="pbreak"></div>`+page(`<h2>${t("h_leader")}</h2>
-    <div class="chartrow" style="align-items:flex-start;">
-      ${imgOrSlot(BRAND.director,"Director photo<br>(add in Setup)","","width:190px;height:220px;")}
-      <div style="flex:1;min-width:320px;">
-        <div style="font-size:20px;font-weight:800;color:#0F2C60;">Trinath Lenka</div>
-        <div style="color:#E8551F;font-weight:700;">Managing Director &amp; CEO · CFP (FPSB, USA), CFA, MBA</div>
-        <p style="font-size:15px;">Founder of Wallet4Wealth, with 25+ years in wealth management (Karvy, then Edelweiss as Deputy Vice President &amp; Regional Head). An "Investment Guru" featured on OTV, and in the Economic Times and Outlook Money.</p>
-        <p style="font-size:14.5px;"><b>Recognition:</b> Cyber Safe India 2025 (Ministry of IT) · Bhoomi Ratna India–Indonesia Iconic Award 2019 · Odisha Excellence Award 2019 (Wealth Management) · Best Financial Advisor, CNBC TV18 · Recognised by the Govt of India (Ministry of Home Affairs, I&amp;B) for contribution to the economy.</p>
-      </div></div>`));
+  pages.push(`<div class="pbreak"></div>`+page(leadershipInner(220)));
 
   pages.push(`<div class="pbreak"></div>`+page(`<h2>Is financial planning required?</h2>
     <div style="font-size:44px;font-weight:800;color:#2E9E52;margin-top:30px;">YES.</div>
@@ -4330,6 +4286,10 @@ function showReport(){
   if(!p.firstName){ toast("Enter a first name first."); showSec("basic"); return; }
   $("reportArea").innerHTML=buildFullReport(p);
   switchTab("reportView");
+}
+function toggleReportCharts(){
+  $("reportArea").innerHTML=buildFullReport(collectPlan());
+  if(typeof scheduleAutosave==="function") scheduleAutosave();
 }
 
 /* ---------- clean client INPUT sheet (portrait PDF) ----------------------
@@ -4468,7 +4428,7 @@ function openPresent(docEl){
   requestAnimationFrame(()=>{ fitPresent(); goTo(0,1); });
   requestFS($("presentMode"));
 }
-function presentReport(){ const d=$("pdfTarget"); if(!d){ toast("Open the report first."); return; } logActivity("present", currentPlanId||"", currentClientName()); openPresent(d); }
+function presentReport(){ const d=$("pdfTarget"); if(!d){ toast("Open the report first."); return; } openPresent(d); }
 function presentIntro(){
   const tmp=document.createElement("div"); tmp.style.cssText="position:fixed;left:-99999px;top:0;";
   tmp.innerHTML=buildCompanyIntro(); document.body.appendChild(tmp);

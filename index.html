@@ -515,12 +515,19 @@
       <div id="sg-ai" class="sgrp hidden">
       <div class="panel">
         <h3>Wally — your AI assistant (OpenAI / ChatGPT)</h3>
-        <p class="sub">Let the assistant draft your "Our Remarks" and propose fund allocations for each goal from your fund basket — matched to the client's time horizon, risk and your current market view, in your advisory style. Your API key is stored only on this device and is never uploaded.</p>
+        <p class="sub">Let the assistant draft your "Our Remarks" and propose fund allocations for each goal from your fund basket — matched to the client's time horizon, risk and your current market view, in your advisory style.</p>
         <label style="display:flex;align-items:center;gap:8px;margin:6px 0;font-weight:500;"><input type="checkbox" id="aiEnabled" style="width:auto;"> Turn on the AI buttons in the plan editor</label>
         <div style="max-width:620px;margin-top:8px;">
-          <label>OpenAI API key <span class="muted" style="font-weight:400;">(stored on this device only)</span></label>
-          <div style="display:flex;gap:8px;align-items:center;"><input id="aiKey" type="password" placeholder="sk-..." autocomplete="off" style="flex:1;"><button class="btn small" onclick="saveAiKey()">Save key</button></div>
+          <label>OpenAI API key</label>
+          <div style="display:flex;gap:8px;align-items:center;"><input id="aiKey" type="password" placeholder="sk-..." autocomplete="off" style="flex:1;"><button class="btn small" onclick="saveAiKey()">Save on this device</button></div>
           <span id="aiKeyState" class="muted" style="font-size:12px;"></span>
+          <div class="bulkOnly" style="margin-top:10px;background:#f4f7fc;border:1px solid #dce4f0;border-radius:8px;padding:10px 12px;">
+            <b style="font-size:13px;color:#0F2C60;">Share one key with all staff</b>
+            <p class="muted" style="font-size:12px;margin:4px 0 8px;">Admins only. This saves the key in your Firebase project so <b>every logged-in user</b> can use Wally without entering it. It can be read by any signed-in staff member — use a key with a monthly spend limit on OpenAI.</p>
+            <button class="btn small" onclick="saveSharedKey()" style="background:#0F2C60;">Save for all staff</button>
+            <button class="btn ghost small" onclick="clearSharedKey()">Remove shared key</button>
+            <span id="aiSharedState" class="muted" style="font-size:12px;display:block;margin-top:6px;"></span>
+          </div>
         </div>
         <div style="max-width:320px;margin-top:10px;"><label>Model</label><input id="aiModel" list="aiModelList" placeholder="gpt-4o-mini"><datalist id="aiModelList"><option>gpt-4o-mini</option><option>gpt-4o</option><option>gpt-4.1-mini</option><option>gpt-4.1</option></datalist></div>
         <div style="margin-top:12px;max-width:760px;"><label>Your fund-advisory style (the house style the AI should follow)</label><textarea id="aiStyle" rows="4" placeholder="e.g. SIP for long-term goals; flexi/multi-cap as the core; balanced-advantage for 3–5 yr goals; arbitrage/debt for under 3 yr; stagger large lumpsums via STP. Tone: simple, reassuring, no jargon."></textarea></div>
@@ -1484,15 +1491,32 @@ function openAccount(){ if($("acctWho")) $("acctWho").textContent="Signed in as 
 
 /* ---------- AI assistant (OpenAI) ---------- */
 const AI_KEY_LS="w4w_openai_key";
-let AI={enabled:false, model:"gpt-4o-mini", style:"", market:""}, aiBusy=false;
-function aiKey(){ try{ return localStorage.getItem(AI_KEY_LS)||""; }catch(e){ return ""; } }
-function saveAiKey(){ const k=($("aiKey").value||"").trim(); try{ localStorage.setItem(AI_KEY_LS,k); }catch(e){} if($("aiKeyState")) $("aiKeyState").textContent=k?"Key saved on this device ✓":"No key on this device."; toast(k?"API key saved on this device.":"API key cleared."); aiToggleButtons(); }
+let AI={enabled:false, model:"gpt-4o-mini", style:"", market:"", sharedKey:""}, aiBusy=false;
+function aiKey(){ try{ const k=(localStorage.getItem(AI_KEY_LS)||"").trim(); if(k) return k; }catch(e){} return (AI.sharedKey||"").trim(); }
+function saveAiKey(){ const k=($("aiKey").value||"").trim(); try{ localStorage.setItem(AI_KEY_LS,k); }catch(e){} if($("aiKeyState")) $("aiKeyState").textContent=k?"Key saved on this device ✓":"No device key — will use the shared key if set."; toast(k?"API key saved on this device.":"Device key cleared."); aiToggleButtons(); }
+function saveSharedKey(){
+  if(!isAdminUser()){ toast("Only an admin can set the shared key."); return; }
+  const k=($("aiKey").value||"").trim();
+  if(!k){ toast("Type the key in the box first."); return; }
+  db.collection("settings").doc("ai").set({sharedKey:k},{merge:true})
+    .then(()=>{ AI.sharedKey=k; if($("aiSharedState")) $("aiSharedState").textContent="Shared key saved — all staff can use Wally ✓"; toast("Shared key saved for all staff."); aiToggleButtons(); })
+    .catch(e=>toast("Save failed: "+e.message));
+}
+function clearSharedKey(){
+  if(!isAdminUser()){ toast("Only an admin can change the shared key."); return; }
+  db.collection("settings").doc("ai").set({sharedKey:""},{merge:true})
+    .then(()=>{ AI.sharedKey=""; if($("aiSharedState")) $("aiSharedState").textContent="No shared key — each user needs their own on-device key."; toast("Shared key removed."); aiToggleButtons(); })
+    .catch(e=>toast("Save failed: "+e.message));
+}
 function aiReady(){ return !!(AI.enabled && aiKey()); }
 function aiToggleButtons(){ document.querySelectorAll(".aiBtn").forEach(b=>b.classList.toggle("hidden", !aiReady())); }
 function loadAI(){
-  const k=aiKey(); if($("aiKey")) $("aiKey").value=k; if($("aiKeyState")) $("aiKeyState").textContent=k?"Key saved on this device ✓":"No key on this device yet.";
   db.collection("settings").doc("ai").get().then(d=>{
-    if(d.exists){ const a=d.data(); AI={enabled:a.enabled!==false, model:a.model||"gpt-4o-mini", style:a.style||"", market:a.market||""}; }
+    if(d.exists){ const a=d.data(); AI={enabled:a.enabled!==false, model:a.model||"gpt-4o-mini", style:a.style||"", market:a.market||"", sharedKey:a.sharedKey||""}; }
+    const dev=(function(){ try{ return (localStorage.getItem(AI_KEY_LS)||"").trim(); }catch(e){ return ""; } })();
+    if($("aiKey")) $("aiKey").value=dev||AI.sharedKey||"";
+    if($("aiKeyState")) $("aiKeyState").textContent=dev?"Key saved on this device ✓":(AI.sharedKey?"Using the shared key set by admin.":"No key yet.");
+    if($("aiSharedState")) $("aiSharedState").textContent=AI.sharedKey?"Shared key is set — all staff can use Wally ✓":"No shared key yet.";
     if($("aiModel")) $("aiModel").value=AI.model; if($("aiStyle")) $("aiStyle").value=AI.style; if($("aiMarket")) $("aiMarket").value=AI.market; if($("aiEnabled")) $("aiEnabled").checked=AI.enabled;
     aiToggleButtons();
   }).catch(()=>aiToggleButtons());
@@ -1500,24 +1524,42 @@ function loadAI(){
 function saveAI(){
   if(!profile||profile.role!=="admin"){ toast("Only an admin can change AI settings."); return; }
   const data={enabled:$("aiEnabled").checked, model:($("aiModel").value||"gpt-4o-mini").trim(), style:($("aiStyle").value||"").trim(), market:($("aiMarket").value||"").trim()};
-  db.collection("settings").doc("ai").set(data).then(()=>{ AI={...AI,...data}; toast("AI settings saved."); aiToggleButtons(); }).catch(e=>toast("Save failed: "+e.message));
+  db.collection("settings").doc("ai").set(data,{merge:true}).then(()=>{ AI={...AI,...data}; toast("AI settings saved."); aiToggleButtons(); }).catch(e=>toast("Save failed: "+e.message));
+}
+async function aiPost(body){
+  const key=aiKey();
+  if(!key) throw new Error("No AI key available. Ask your admin to set the shared key in Setup → Wally (AI).");
+  let lastErr;
+  for(let attempt=0; attempt<2; attempt++){
+    try{
+      const ctrl=new AbortController(), to=setTimeout(()=>ctrl.abort(), 45000);
+      let r;
+      try{ r=await fetch("https://api.openai.com/v1/chat/completions",{ method:"POST", headers:{"Content-Type":"application/json","Authorization":"Bearer "+key}, body:JSON.stringify(body), signal:ctrl.signal }); }
+      finally{ clearTimeout(to); }
+      if(!r.ok){
+        let msg=r.status+""; try{ const e=await r.json(); msg=(e.error&&e.error.message)||msg; }catch(_){}
+        if(r.status===401) throw new Error("The AI key was rejected (401). Check the key in Setup → Wally (AI).");
+        if(r.status===429) throw new Error("OpenAI rate/quota limit hit (429). Check your OpenAI billing/limits.");
+        throw new Error("AI error: "+msg);
+      }
+      const j=await r.json();
+      return ((j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content)||"").trim();
+    }catch(e){
+      lastErr=e;
+      const netFail=(e&&(e.name==="AbortError"||/failed to fetch|networkerror|load failed|network request failed/i.test(e.message||"")));
+      if(!netFail) throw e;            // real API error → don't retry
+      await new Promise(res=>setTimeout(res, 600));   // transient network → wait and retry once
+    }
+  }
+  throw new Error("Couldn't reach the AI service. Check your internet connection and try again.");
 }
 async function callAI(system, user, wantJson){
-  const key=aiKey(); if(!key) throw new Error("Add your OpenAI API key in Setup → Wally (AI).");
   const body={ model:AI.model||"gpt-4o-mini", temperature:0.4, messages:[{role:"system",content:system},{role:"user",content:user}] };
   if(wantJson) body.response_format={type:"json_object"};
-  const r=await fetch("https://api.openai.com/v1/chat/completions",{ method:"POST", headers:{"Content-Type":"application/json","Authorization":"Bearer "+key}, body:JSON.stringify(body) });
-  if(!r.ok){ let msg=r.status+""; try{ const e=await r.json(); msg=(e.error&&e.error.message)||msg; }catch(_){} throw new Error("AI error: "+msg); }
-  const j=await r.json();
-  return ((j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content)||"").trim();
+  return aiPost(body);
 }
 async function callAIMessages(system, msgs){
-  const key=aiKey(); if(!key) throw new Error("Add your OpenAI API key in Setup → Wally (AI).");
-  const body={ model:AI.model||"gpt-4o-mini", temperature:0.3, messages:[{role:"system",content:system},...msgs] };
-  const r=await fetch("https://api.openai.com/v1/chat/completions",{ method:"POST", headers:{"Content-Type":"application/json","Authorization":"Bearer "+key}, body:JSON.stringify(body) });
-  if(!r.ok){ let msg=r.status+""; try{ const e=await r.json(); msg=(e.error&&e.error.message)||msg; }catch(_){} throw new Error("AI error: "+msg); }
-  const j=await r.json();
-  return ((j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content)||"").trim();
+  return aiPost({ model:AI.model||"gpt-4o-mini", temperature:0.3, messages:[{role:"system",content:system},...msgs] });
 }
 function aiHouseRules(){
   let s="You are the senior fund-advisory brain for Wallet4Wealth, an AMFI-registered mutual fund distributor in India. Plan and write like an experienced human advisor who looks at the WHOLE client, not just one goal. Core rules:\n"

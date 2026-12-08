@@ -350,6 +350,7 @@
     </nav>
     <div class="userbox">
       <span id="whoami" style="color:#cfe0d6;"></span>
+      <a id="rdLink" class="hidden" href="review.html" style="color:#cfe0d6;margin-left:10px;text-decoration:underline;" title="Open Portfolio Review Desk (same login)">Review Desk</a>
       <span id="teamPill" class="pill"></span>
       <button class="btn ghost small" style="color:#fff;border-color:#fff;" onclick="openAccount()">Account</button>
       <button class="btn ghost small" style="color:#fff;border-color:#fff;" onclick="doLogout()">Sign out</button>
@@ -2698,7 +2699,7 @@ function loadUsers(){
     arr.forEach(d=>{ const u=d.data();
       const ts=opts.replace(`value="${u.teamId}"`,`value="${u.teamId}" selected`);
       const rs=["member","admin"].map(r=>`<option value="${r}" ${u.role===r?"selected":""}>${r}</option>`).join("");
-      const pres=(u.canPresent!==false)?"checked":"", pdf=(u.canDownloadPdf!==false)?"checked":"";
+      const pres=(u.canPresent!==false)?"checked":"", pdf=(u.canDownloadPdf!==false)?"checked":"", rdk=(u.canReviewDesk===true)?"checked":"";
       html+=`<tr>
         <td><input id="name_${d.id}" value="${escapeHtml(u.name||"")}" placeholder="Name" style="width:150px;"><br><span class="muted" style="font-size:11px;">${escapeHtml(u.email||d.id)}</span></td>
         <td><input id="mob_${d.id}" value="${escapeHtml(u.mobile||"")}" placeholder="Mobile" style="width:120px;"></td>
@@ -2707,6 +2708,7 @@ function loadUsers(){
         <td><div class="acccell">
           <label><input type="checkbox" id="pres_${d.id}" ${pres}> Present</label>
           <label><input type="checkbox" id="pdf_${d.id}" ${pdf}> Download PDF</label>
+          <label title="Can sign in to Portfolio Review Desk (review.html) with this login"><input type="checkbox" id="rdk_${d.id}" ${rdk}> Review Desk</label>
         </div></td>
         <td><button class="btn small" onclick="saveUser('${d.id}')">Save</button> <button class="btn ghost small" onclick="resetUserPassword('${escapeHtml(u.email||"")}')">Reset pwd</button> <button class="btn danger small" onclick="removeUser('${d.id}','${escapeHtml(u.email||"")}')">Remove</button></td></tr>`;
     });
@@ -2717,7 +2719,8 @@ function saveUser(uid){
   const name=$("name_"+uid)?$("name_"+uid).value.trim():undefined;
   const data={teamId:$("team_"+uid).value||null, role:$("role_"+uid).value,
               canPresent:!!($("pres_"+uid)&&$("pres_"+uid).checked),
-              canDownloadPdf:!!($("pdf_"+uid)&&$("pdf_"+uid).checked)};
+              canDownloadPdf:!!($("pdf_"+uid)&&$("pdf_"+uid).checked),
+              canReviewDesk:!!($("rdk_"+uid)&&$("rdk_"+uid).checked)};
   if(name!==undefined) data.name=name;
   if($("mob_"+uid)) data.mobile=$("mob_"+uid).value.trim();
   db.collection("users").doc(uid).update(data)
@@ -2841,6 +2844,7 @@ function renderActivity(){
 /* ---------- access flags (admin-controlled) ---------- */
 function canPresent(){ return !!profile && (profile.role==="admin" || profile.canPresent!==false); }
 function canDownloadPdf(){ return !!profile && (profile.role==="admin" || profile.canDownloadPdf!==false); }
+function canReviewDesk(){ return !!profile && (profile.role==="admin" || profile.canReviewDesk===true); }
 function isAdminUser(){ return !!profile && profile.role==="admin"; }
 function applyAccessUI(){
   /* Bulk intake creates plans across every branch at once, so it is admin-only. */
@@ -2848,6 +2852,7 @@ function applyAccessUI(){
   const bp=$("btnPresent"), bd=$("btnPdf");
   if(bp) bp.classList.toggle("hidden",!canPresent());
   if(bd) bd.classList.toggle("hidden",!canDownloadPdf());
+  const rl=$("rdLink"); if(rl) rl.classList.toggle("hidden",!canReviewDesk());
   applyBranchLock();
 }
 function removeUser(uid,email){

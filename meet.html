@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Portfolio Review — Wallet4Wealth</title>
+<!-- Client confirm / reschedule / cancel page for Portfolio Review Desk.
+     Reads and updates one invite document (rdInvites/{token}) in Firestore.
+     No login: the 32-character token in the link is the key; firestore.rules
+     only let this page change status / requested time / note. -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<style>
+  :root{--primary:#14432A;--accent:#C08A2D}
+  *{box-sizing:border-box}
+  body{margin:0;padding:22px 14px;background:#eceeed;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#20302a;display:flex;justify-content:center}
+  .card{width:100%;max-width:470px;background:#fff;border-radius:16px;box-shadow:0 12px 34px rgba(20,67,42,.14);overflow:hidden}
+  .head{background:#fff;padding:20px 24px 16px;text-align:center}.head img{max-width:230px;width:230px;height:auto}
+  .rule{height:3px;background:var(--accent)}.body{padding:24px}
+  h1{font-family:Georgia,serif;font-size:21px;margin:0 0 2px;color:var(--primary)}
+  .muted{color:#7a857f;font-size:13px;margin:0 0 18px}
+  .slot{background:#f4f6f5;border-left:4px solid var(--accent);border-radius:8px;padding:15px 16px;margin:8px 0 18px}
+  .slot-label{font-size:11px;color:#7a857f;text-transform:uppercase;letter-spacing:1px}.slot-time{font-family:Georgia,serif;font-size:19px;font-weight:800;color:var(--primary);margin-top:3px}
+  .status{font-size:13px;color:#4a564f;margin-top:10px}.pill{display:inline-block;background:#e7efe9;color:var(--primary);padding:2px 12px;border-radius:20px;font-weight:700;font-size:12px}
+  .btn{display:block;width:100%;text-align:center;border:none;cursor:pointer;padding:14px;border-radius:10px;font-size:15px;font-weight:700;margin:10px 0;text-decoration:none}
+  .primary{background:var(--primary);color:#fff}.accent{background:var(--accent);color:#fff}.wa{background:#128C4B;color:#fff}.ghost{background:#f1f3f2;color:#3a463f}.danger{background:#b23b3b;color:#fff}.meet{background:#1a73e8;color:#fff}
+  input,select,textarea{width:100%;padding:12px;border:1px solid #cdd6d1;border-radius:10px;font-size:15px;margin:6px 0 12px;background:#fff;font-family:inherit}
+  label{font-size:13px;color:#4a564f;font-weight:600}.hint{font-size:12px;color:#7a857f;margin:-6px 0 10px}
+  .warn{font-size:14px;color:#7a2b2b;background:#fbeeee;border:1px solid #f3d6d6;border-radius:8px;padding:10px 12px}
+  .msg{margin-top:14px;padding:12px 14px;border-radius:10px;font-size:14px}.ok{background:#e7f6ec;color:#166534}.err{background:#fdeaea;color:#a12626}
+  .hide{display:none}.btn:disabled{opacity:.55;cursor:default}
+  .disc{background:#f6f8f7;border-top:1px solid #e9edeb;padding:14px 22px}.disc .reg{font-size:12px;font-weight:700;color:#5a655e}.disc .risk{font-size:11px;color:#9aa39d;line-height:1.5;margin-top:3px}
+  .spin{width:40px;height:40px;border:4px solid #dfe6e2;border-top-color:var(--primary);border-radius:50%;animation:s .8s linear infinite;margin:30px auto}@keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head"><img id="logo" alt="" src="https://docs.investwellonline.com/cloud_investwell_images/logo/Large/wallet4wealth_Logo.png"></div>
+  <div class="rule"></div>
+  <div class="body" id="body"><div class="spin"></div></div>
+  <div class="disc"><div class="reg" id="reg">Wallet4Wealth &nbsp;|&nbsp; AMFI Regd. MFD &amp; SIFD (ARN-122765)</div><div class="risk">Mutual fund investments are subject to market risks, read all scheme related documents carefully.</div></div>
+</div>
+<script>
+"use strict";
+firebase.initializeApp({ apiKey: "AIzaSyAt6x0VQqQmSHVtj4zhTe_9S8Xgf4HCzO4", authDomain: "w4w-planning.firebaseapp.com", projectId: "w4w-planning", appId: "1:276478021069:web:179d0f245f2a8ca5aac884" });
+const db = firebase.firestore();
+const qs = new URLSearchParams(location.search), TOKEN = (qs.get("t") || "").replace(/[^a-f0-9]/gi, ""), ACTION = qs.get("a") || "";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (iso) => new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });
+const pad = (n) => String(n).padStart(2, "0");
+let inv = null;
+const ref = () => db.collection("rdInvites").doc(TOKEN);
+
+function sorry(msg) { $("body").innerHTML = `<h1>Sorry</h1><p class="muted">${esc(msg)}</p>`; }
+async function load() {
+  if (TOKEN.length < 20) return sorry("Invalid link — please use the link from your email.");
+  try { const d = await ref().get(); if (!d.exists) return sorry("We could not find your review. This link may be old."); inv = d.data(); }
+  catch (e) { return sorry("Could not load your review right now. Please try again in a moment."); }
+  document.documentElement.style.setProperty("--primary", inv.brandPrimary || "#14432A"); document.documentElement.style.setProperty("--accent", inv.brandAccent || "#C08A2D");
+  if (inv.logoUrl) $("logo").src = inv.logoUrl; $("reg").innerHTML = `${esc(inv.firmName || "Wallet4Wealth")} &nbsp;|&nbsp; ${esc(inv.regLine || "")}`;
+  document.title = `Portfolio Review — ${inv.firmName || "Wallet4Wealth"}`;
+  draw();
+  if (ACTION === "confirm" && inv.status === "Invited") confirmIt();
+  else if (ACTION === "reschedule" && !["Cancelled"].includes(inv.status)) showPanel("resched");
+  else if (ACTION === "cancel" && inv.status !== "Cancelled") showPanel("cancel");
+}
+function statusText(s) { return { Invited: "Awaiting your confirmation", Confirmed: "Confirmed", RescheduleRequested: "New time requested — your advisor will confirm", Cancelled: "Cancelled" }[s] || s; }
+function draw(msg, ok) {
+  const wa = `https://wa.me/${inv.whatsappNumber}?text=${encodeURIComponent(`Hello, regarding my ${inv.firmName} portfolio review on ${fmt(inv.whenIso)}. (Client: ${inv.clientName})`)}`;
+  const cancelled = inv.status === "Cancelled";
+  $("body").innerHTML = `<h1>Hello ${esc(inv.clientFirstName)}</h1><p class="muted">${cancelled ? "Your review is cancelled. You can pick a new time below." : "Please confirm, reschedule, or cancel your portfolio review."}</p>
+  <div class="slot"><div class="slot-label">${inv.status === "RescheduleRequested" ? "Requested new time" : "Date &amp; time"}</div><div class="slot-time">${fmt(inv.status === "RescheduleRequested" && inv.requestedWhen ? inv.requestedWhen : inv.whenIso)}</div>
+  <div class="status">Status: <span class="pill">${esc(statusText(inv.status))}</span></div><div class="status">Your advisor: ${esc(inv.rmName || "")}</div></div>
+  <div id="actions">
+    ${inv.status === "Invited" ? `<button class="btn primary" id="b-confirm">&#10003; Confirm this time</button>` : ""}
+    ${inv.meetLink && inv.status === "Confirmed" ? `<a class="btn meet" href="${esc(inv.meetLink)}" target="_blank" rel="noopener">&#128249; Join the meeting</a>` : ""}
+    <button class="btn ${cancelled ? "primary" : "ghost"}" id="b-resched">&#8635; ${cancelled ? "Book a new time" : "Choose another time"}</button>
+    ${cancelled ? "" : `<button class="btn ghost" id="b-cancel">&#10005; Cancel meeting</button>`}
+    <a class="btn wa" href="${wa}" target="_blank" rel="noopener">Message us on WhatsApp</a>
+  </div>
+  <div id="resched" class="hide"><div style="font-weight:700;color:var(--primary);font-size:16px;margin-bottom:6px">Choose a new time</div>
+    <label>New date (Monday to Friday)</label><input type="date" id="nd"><label>New time</label><select id="nt"></select>
+    <p class="hint">Available ${inv.workStart}:00 to ${inv.workEnd}:00.</p><label>Note for your advisor (optional)</label><textarea id="nn" rows="2" maxlength="300"></textarea>
+    <button class="btn accent" id="b-send">&#10003; Request this time</button><button class="btn ghost" id="b-back1">Back</button></div>
+  <div id="cancelbox" class="hide"><p class="warn">Cancel this meeting? Your advisor will be informed.</p><label>Reason (optional)</label><textarea id="cn" rows="2" maxlength="300"></textarea>
+    <button class="btn danger" id="b-docancel">Yes, cancel my meeting</button><button class="btn ghost" id="b-back2">No, keep it</button></div>
+  ${msg ? `<div class="msg ${ok ? "ok" : "err"}">${esc(msg)}</div>` : ""}`;
+  const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+  on("b-confirm", confirmIt); on("b-resched", () => showPanel("resched")); on("b-cancel", () => showPanel("cancel"));
+  on("b-back1", () => draw()); on("b-back2", () => draw()); on("b-send", requestTime); on("b-docancel", cancelIt);
+}
+function showPanel(p) {
+  $("actions").classList.add("hide"); $("resched").classList.toggle("hide", p !== "resched"); $("cancelbox").classList.toggle("hide", p !== "cancel");
+  if (p === "resched") {
+    const sel = $("nt"); sel.innerHTML = "";
+    for (let m = inv.workStart * 60; m <= inv.workEnd * 60 - (inv.minutes || 30); m += 30) { const h = Math.floor(m / 60), mm = m % 60; sel.add(new Option(`${h % 12 || 12}:${pad(mm)} ${h < 12 ? "AM" : "PM"}`, `${pad(h)}:${pad(mm)}`)); }
+    const t = new Date(); t.setDate(t.getDate() + 1); $("nd").min = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+  }
+}
+async function update(patch, okMsg) {
+  document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  try { await ref().update({ ...patch, clientActionAt: new Date().toISOString() }); Object.assign(inv, patch); draw(okMsg, true); }
+  catch (e) { draw("Sorry, that didn't go through. Please try again or message us on WhatsApp.", false); }
+}
+function confirmIt() { update({ status: "Confirmed" }, `Thank you! Your review is confirmed for ${fmt(inv.whenIso)}.${inv.meetLink ? " The meeting link is above and in your calendar invite." : ""}`); }
+function requestTime() {
+  const d = $("nd").value, t = $("nt").value; if (!d || !t) return alert("Please pick a date and time.");
+  const when = new Date(`${d}T${t}:00`); if (when < new Date()) return alert("Please pick a future date and time.");
+  if (when.getDay() === 0 || when.getDay() === 6) return alert("Please pick a weekday (Monday to Friday).");
+  update({ status: "RescheduleRequested", requestedWhen: when.toISOString(), clientNote: $("nn").value.slice(0, 300) }, `Thanks — we've asked your advisor to move the review to ${fmt(when.toISOString())}. You'll get a confirmation email.`);
+}
+function cancelIt() { update({ status: "Cancelled", clientNote: $("cn").value.slice(0, 300) }, "Your review has been cancelled. You can book a new time here any time."); }
+load();
+</script>
+</body>
+</html>

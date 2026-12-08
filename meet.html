@@ -62,6 +62,7 @@ async function load() {
   if (inv.logoUrl) $("logo").src = inv.logoUrl; $("reg").innerHTML = `${esc(inv.firmName || "Wallet4Wealth")} &nbsp;|&nbsp; ${esc(inv.regLine || "")}`;
   document.title = `Portfolio Review — ${inv.firmName || "Wallet4Wealth"}`;
   draw();
+  if (inv.status === "Confirmed" && !inv.meetLink) { if (await sync()) draw(); }   // link not delivered earlier → fetch it now
   if (ACTION === "confirm" && inv.status === "Invited") confirmIt();
   else if (ACTION === "reschedule" && !["Cancelled"].includes(inv.status)) showPanel("resched");
   else if (ACTION === "cancel" && inv.status !== "Cancelled") showPanel("cancel");
@@ -70,7 +71,7 @@ function statusText(s) { return { Invited: "Awaiting your confirmation", Confirm
 function draw(msg, ok) {
   const wa = `https://wa.me/${inv.whatsappNumber}?text=${encodeURIComponent(`Hello, regarding my ${inv.firmName} portfolio review on ${fmt(inv.whenIso)}. (Client: ${inv.clientName})`)}`;
   const cancelled = inv.status === "Cancelled";
-  $("body").innerHTML = `<h1>Hello ${esc(inv.clientFirstName)}</h1><p class="muted">${cancelled ? "Your review is cancelled. You can pick a new time below." : "Please confirm, reschedule, or cancel your portfolio review."}</p>
+  $("body").innerHTML = `<h1>Hello ${esc(inv.clientFirstName)}</h1><p class="muted">${cancelled ? "Your review is cancelled. You can pick a new time below." : inv.status === "Confirmed" ? "Your portfolio review is confirmed. Use the button below to join at the time." : "Please confirm, reschedule, or cancel your portfolio review."}</p>
   <div class="slot"><div class="slot-label">${inv.status === "RescheduleRequested" ? "Requested new time" : "Date &amp; time"}</div><div class="slot-time">${fmt(inv.status === "RescheduleRequested" && inv.requestedWhen ? inv.requestedWhen : inv.whenIso)}</div>
   <div class="status">Status: <span class="pill">${esc(statusText(inv.status))}</span></div><div class="status">Your advisor: ${esc(inv.rmName || "")}</div></div>
   <div id="actions">
@@ -99,12 +100,29 @@ function showPanel(p) {
     const t = new Date(); t.setDate(t.getDate() + 1); $("nd").min = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
   }
 }
+// Tells the Review Desk service (support@ mailbox) to act on this change: on confirm it creates the
+// video link and emails it; on reschedule / cancel it informs the advisor. Returns true if a link arrived.
+async function sync() {
+  if (!inv.serviceUrl) return false;
+  try {
+    const r = await fetch(inv.serviceUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action: "clientSync", payload: { token: TOKEN } }) });
+    const d = await r.json();
+    if (d.ok && d.data && d.data.meetLink && d.data.meetLink !== inv.meetLink) { inv.meetLink = d.data.meetLink; try { await ref().update({ meetLink: inv.meetLink }); } catch (e) {} return true; }
+  } catch (e) {}
+  return false;
+}
 async function update(patch, okMsg) {
   document.querySelectorAll("button").forEach((b) => (b.disabled = true));
-  try { await ref().update({ ...patch, clientActionAt: new Date().toISOString() }); Object.assign(inv, patch); draw(okMsg, true); }
-  catch (e) { draw("Sorry, that didn't go through. Please try again or message us on WhatsApp.", false); }
+  try { await ref().update({ ...patch, clientActionAt: new Date().toISOString() }); Object.assign(inv, patch); }
+  catch (e) { return draw("Sorry, that didn't go through. Please try again or message us on WhatsApp.", false); }
+  $("body").insertAdjacentHTML("beforeend", `<div class="msg ok" id="wait">Please wait a moment…</div>`);
+  await sync();
+  draw(typeof okMsg === "function" ? okMsg() : okMsg, true);
 }
-function confirmIt() { update({ status: "Confirmed" }, `Thank you! Your review is confirmed for ${fmt(inv.whenIso)}.${inv.meetLink ? " The meeting link is above and in your calendar invite." : ""}`); }
+function confirmIt() {
+  update({ status: "Confirmed" }, () => `Thank you! Your review is confirmed for ${fmt(inv.whenIso)}. ` +
+    (inv.meetLink ? `Your joining link is above and has been emailed to you. We'll remind you 15 minutes before.` : `Your joining link will be emailed to you shortly.`));
+}
 function requestTime() {
   const d = $("nd").value, t = $("nt").value; if (!d || !t) return alert("Please pick a date and time.");
   const when = new Date(`${d}T${t}:00`); if (when < new Date()) return alert("Please pick a future date and time.");

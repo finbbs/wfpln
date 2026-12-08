@@ -65,6 +65,8 @@
   table.t th{text-align:left;font-weight:600;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;background:#f8fafc}
   table.t td{padding:8px 10px;border-bottom:1px solid #edf2f7;vertical-align:top}
   table.t td.n,table.t th.n{text-align:right}
+  table.t th.sorth,table.t.sortable th{cursor:pointer;user-select:none}table.t th.sorth:hover,table.t.sortable th:hover{color:var(--text,#0f172a)}
+  table.t th .ar{font-size:10px;opacity:.55}table.t.sortable th.s-asc::after{content:" ▲";font-size:10px}table.t.sortable th.s-desc::after{content:" ▼";font-size:10px}
   table.t.edit td{padding:4px}
   table.t.edit input.i,table.t.edit select.i,table.t.edit textarea.i{padding:6px 8px;font-size:13px}
   .scroll{overflow-x:auto}
@@ -382,7 +384,7 @@ const RP = (() => {
 /* =====================================================================
    1. CONSTANTS
    ===================================================================== */
-const APP_VERSION = "rd-2026.12.2";
+const APP_VERSION = "rd-2026.12.3";
 const PROMPT_VERSION = "prd-2026.12.2";
 const ADVISOR_LABEL = "[ADVISOR-FACING — NOT FOR CLIENT DISTRIBUTION WITHOUT REVIEW]";
 const ADVISOR_BADGE = "ADVISOR-FACING — NOT FOR CLIENT DISTRIBUTION";
@@ -672,7 +674,9 @@ async function loadData() {
   try {
     const u = me().uid;
     const q = (col) => (isAdmin() ? col().get() : col().where("ownerUids", "array-contains", u).get());
-    const [c, r, m] = await Promise.all([q(C.clients), q(C.reviews), q(C.meetings)]);
+    // Client master: every Review Desk user can see all clients (to schedule meetings).
+    // Reviews and meetings stay private to the RM(s) concerned; admin sees everything.
+    const [c, r, m] = await Promise.all([C.clients().get(), q(C.reviews), q(C.meetings)]);
     D.clients = snapList(c); D.reviews = snapList(r).map(normReviewDoc); D.meetings = snapList(m);
     if (isAdmin()) { try { D.users = snapList(await fs.collection("users").get()); } catch { D.users = []; } }
     D.loaded = true;
@@ -682,10 +686,14 @@ async function loadData() {
 const clientById = (id) => D.clients.find((c) => c.id === id);
 const reviewById = (id) => D.reviews.find((r) => r.id === id);
 const meetingById = (id) => D.meetings.find((m) => m.id === id);
+const ownsClient = (c) => !!c && (isAdmin() || (c.ownerUids || []).includes(me().uid));
+const myClients = () => (isAdmin() ? D.clients : D.clients.filter(ownsClient));
 const userName = (uid) => D.users.find((u) => u.id === uid)?.name || (uid === me().uid ? me().name : uid ? "RM" : "Unassigned");
 function normReviewDoc(r) { r.createdAt = tsIso(r.createdAt); r.updatedAt = tsIso(r.updatedAt); return r; }
 
 async function saveClient(c, patch) {
+  if (!ownsClient(c) && Object.keys(patch).some((k) => !["email", "openMeeting"].includes(k)))
+    throw new Error(`${c.name} is assigned to ${c.rmName || "another RM"}. You can schedule meetings; only their RM or an admin can change review details.`);
   Object.assign(c, patch);
   await C.clients().doc(c.id).set({ ...patch, updatedAt: TS() }, { merge: true });
 }
@@ -696,6 +704,7 @@ async function saveReview(r, patch) {
 async function saveMeeting(m, patch) {
   Object.assign(m, patch);
   await C.meetings().doc(m.id).set({ ...patch, updatedAt: TS() }, { merge: true });
+  if ("status" in patch || "whenIso" in patch) setOpenMeeting(m);
 }
 
 // Central activity log shared with the FP portal (IDs + outcome only).
@@ -774,11 +783,12 @@ async function importMaster(rows, onProgress) {
     const old = existing.get(r.id);
     const doc = {};
     for (const f of MASTER_FIELDS) doc[f] = r[f] ?? "";
+    if (!doc.serviceRmName && old?.serviceRmName) doc.serviceRmName = old.serviceRmName;   // keep Service RM set by the AUM upload
     // Review fields: Review Desk wins if it has a later review / a locally set frequency
     const lastLocal = old?.lastReviewDate || "";
     doc.lastReviewDate = [lastLocal, r.masterLastReview].filter(Boolean).sort().pop() || "";
     doc.reviewFrequency = old?.freqSetLocally ? old.reviewFrequency : (r.masterFrequency || old?.reviewFrequency || settings.defaultFrequency || "Y");
-    doc.ownerUids = ownersFor(r);
+    doc.ownerUids = ownersFor(doc);
     if (!old) {
       Object.assign(doc, { riskProfile: r.riskProfileMaster && RISK_PROFILES.includes(cap(r.riskProfileMaster)) ? cap(r.riskProfileMaster) : "Not set", otherAssets: [], notes: "", createdAt: TS(), importedAt: TS() });
       created++; writes.push({ id: r.id, data: doc, merge: false });
@@ -820,6 +830,68 @@ async function reapplyOwners() {
 }
 const uniq = (a) => [...new Set(a)];
 
+/* ---- AUM upload: any sheet with PAN or IWELL code + AUM (rows per client are added up) ---- */
+const AUM_HEADS = {
+  code: ["IWELLCODE", "IWELLCLIENTCODE", "CLIENTCODE", "IWELL", "CODE"],
+  pan: ["PAN", "PANNO", "PANNUMBER", "CLIENTPAN", "INVESTORPAN"],
+  aum: ["AUM", "TOTALAUM", "CURRENTAUM", "AUMRS", "AUMINR", "CURRENTVALUE", "CURRENTVALUERS", "MARKETVALUE", "TOTALVALUE", "VALUE"],
+  srm: ["SERVICERM", "SERVICERMNAME"],
+};
+function readAumRows(arrayBuffer) {
+  const wb = XLSX.read(arrayBuffer, { type: "array" });
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
+  for (let h = 0; h < Math.min(rows.length, 25); h++) {
+    const head = rows[h].map(normHead);
+    const find = (list) => { for (const n of list) { const i = head.indexOf(n); if (i >= 0) return i; } return -1; };
+    let ai = find(AUM_HEADS.aum); if (ai < 0) ai = head.findIndex((x) => x.includes("AUM"));
+    const ci = find(AUM_HEADS.code), pi = find(AUM_HEADS.pan), si = find(AUM_HEADS.srm);
+    if (ai < 0 || (ci < 0 && pi < 0)) continue;
+    const agg = new Map();
+    for (const r of rows.slice(h + 1)) {
+      const code = ci >= 0 ? String(r[ci] ?? "").trim() : "", pan = pi >= 0 ? String(r[pi] ?? "").trim().toUpperCase() : "";
+      if ((!code && !pan) || /^(grand )?total/i.test(code + pan)) continue;
+      const v = Number(String(r[ai]).replace(/[₹,\s]/g, "")); if (!isFinite(v)) continue;
+      const key = code ? "C:" + code : "P:" + pan;
+      const e = agg.get(key) || { code, pan, aum: 0, srm: "" }; e.aum += v; if (si >= 0 && r[si]) e.srm = String(r[si]).trim(); agg.set(key, e);
+    }
+    return { rows: [...agg.values()], aumCol: String(rows[h][ai]), keyCol: String(ci >= 0 ? rows[h][ci] : rows[h][pi]) };
+  }
+  throw new Error("Couldn't find an AUM column and a PAN or IWELL CODE column in this file.");
+}
+async function importAum(rows, zeroMissing, onProgress) {
+  if (!isAdmin()) throw new Error("Only an admin can upload AUM.");
+  const byCode = new Map(), byPan = new Map();
+  D.clients.forEach((c) => { if (c.iwellCode) byCode.set(String(c.iwellCode).trim(), c); if (c.pan && !byPan.has(c.pan)) byPan.set(c.pan, c); });
+  const total = new Map(), srm = new Map(), unmatched = [];
+  for (const r of rows) {
+    const c = (r.code && byCode.get(r.code)) || (r.pan && byPan.get(r.pan));
+    if (!c) { unmatched.push(r.code || r.pan); continue; }
+    total.set(c.id, (total.get(c.id) || 0) + r.aum); if (r.srm) srm.set(c.id, r.srm);
+  }
+  const asOn = todayIso(), writes = []; let zeroed = 0;
+  for (const c of D.clients) {
+    const has = total.has(c.id);
+    if (!has && (!zeroMissing || !(Number(c.aum) > 0))) continue;
+    const patch = { aum: has ? Math.round(total.get(c.id)) : 0, aumAsOn: asOn };
+    if (!has) zeroed++;
+    if (srm.has(c.id) && srm.get(c.id) !== c.serviceRmName) { patch.serviceRmName = srm.get(c.id); patch.ownerUids = ownersFor({ ...c, ...patch }); }
+    writes.push([c, patch]);
+  }
+  for (let i = 0; i < writes.length; i += 400) {
+    const batch = fs.batch();
+    writes.slice(i, i + 400).forEach(([c, p]) => { batch.set(C.clients().doc(c.id), { ...p, updatedAt: TS() }, { merge: true }); Object.assign(c, p); });
+    await batch.commit(); onProgress && onProgress(Math.min(i + 400, writes.length), writes.length);
+  }
+  await saveSettings({ lastAumImport: nowIso(), lastAumImportBy: me().email, lastAumRows: rows.length });
+  logActivity("reviewdesk_aum_import", { success: true });
+  return { matched: total.size, updated: writes.length, zeroed, unmatched };
+}
+function aumTemplate() {
+  const ws = XLSX.utils.aoa_to_sheet([["IWELL CODE", "PAN", "AUM", "SERVICE RM"], ["12345", "ABCDE1234F", 1250000, ""]]);
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "AUM");
+  download("ReviewDesk_AUM_template.xlsx", new Blob([XLSX.write(wb, { bookType: "xlsx", type: "array" })], { type: "application/octet-stream" }));
+}
+
 /* =====================================================================
    6. MINT EXPORT (Client_Details bulk-upload format, "Sheet 1" only)
    ===================================================================== */
@@ -852,9 +924,10 @@ async function svc(action, payload) {
   if (!data.ok) throw new Error(data.error || "Google service error.");
   return data.data;
 }
-const calCreate = (p) => svc("createMeeting", p);
-const calMove = (eventId, startIso, minutes) => svc("moveMeeting", { eventId, startIso, minutes });
-const calDelete = (eventId) => svc("cancelMeeting", { eventId });
+// Meetings: the script creates the calendar event + video link only once the client has confirmed.
+const linkCreate = (token, resend) => svc("createMeeting", { token, resend: !!resend });
+const linkMove = (token) => svc("moveMeeting", { token });
+const linkCancel = (token, eventId) => svc("cancelMeeting", { token: token || "", eventId: eventId || "" });
 const gmailSend = (m) => svc("sendEmail", { to: [].concat(m.to || []), cc: [].concat(m.cc || []), replyTo: m.replyTo || "", subject: m.subject, html: m.html, attachments: m.attachments || [] });
 const blobToB64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
 async function driveUploadPublic(blob, filename) { return svc("uploadReport", { filename, base64: await blobToB64(blob) }); }
@@ -878,7 +951,7 @@ function emailShell(bodyHtml) {
 const ebtn = (label, href, bg) => `<a href="${href}" target="_blank" style="display:inline-block;background:${bg};color:#fff;text-decoration:none;padding:13px 22px;border-radius:8px;font-weight:bold;font-size:14px;margin:6px 8px 6px 0;">${label}</a>`;
 const slotCard = (label, when, accent) => `<div style="background:#f4f6f5;border-left:4px solid ${accent};padding:16px 18px;border-radius:8px;margin:16px 0;"><div style="font-size:11px;color:#77807a;text-transform:uppercase;letter-spacing:1px;">${label}</div><div style="font-family:Georgia,serif;font-size:20px;font-weight:bold;color:${settings.brandPrimary};margin-top:4px;">${esc(when)}</div></div>`;
 function meetPageBase() { return settings.meetPageUrl || new URL("meet.html", location.href).href.split("#")[0]; }
-function inviteEmailHtml(name, whenIso, token, meetLink) {
+function inviteEmailHtml(name, whenIso, token) {
   const base = `${meetPageBase()}?t=${token}`, s = settings;
   const wa = `https://wa.me/${s.whatsappNumber}?text=${encodeURIComponent(`Hello, I confirm my ${s.firmName} portfolio review on ${fmtDT(whenIso)}. (Client: ${name})`)}`;
   const why = ["Check your investments are still on track for your goals", "Rebalance after the market's ups and downs", "Review your SIPs and any top-up opportunities", "Plan ahead for tax-saving before the deadlines", "Adjust for any change in your income or life stage"]
@@ -889,7 +962,7 @@ function inviteEmailHtml(name, whenIso, token, meetLink) {
     <div style="background:#fbfaf7;border:1px solid #f0ebdd;border-radius:8px;padding:14px 16px;margin:16px 0;"><div style="font-size:13px;font-weight:bold;color:${s.brandPrimary};margin-bottom:6px;">Why this review matters</div><table style="border-collapse:collapse;">${why}</table></div>
     <p style="color:#4a544d;font-size:15px;">Does the time above suit you? Please confirm, or pick another slot.</p>
     <div style="margin:16px 0 6px;">${ebtn("&#10003;&nbsp; Confirm this time", base + "&a=confirm", s.brandPrimary)}${ebtn("&#8635;&nbsp; Choose another time", base + "&a=reschedule", s.brandAccent)}</div>
-    ${meetLink ? `<p style="color:#4a544d;font-size:14px;">Video link for the meeting: <a href="${meetLink}">${meetLink}</a> (works on any device, no Google account needed)</p>` : ""}
+    <p style="color:#4a544d;font-size:14px;line-height:1.6;">Once you confirm, we will email you the video joining link (works on phone or computer, no Google account needed) and remind you 15 minutes before the meeting.</p>
     <p style="color:#4a544d;font-size:14px;margin-top:12px;">Prefer WhatsApp? <a href="${wa}" style="color:#128C4B;font-weight:bold;text-decoration:none;">Confirm on WhatsApp &rarr;</a></p>`);
 }
 function statusEmailHtml(name, whenIso, status, token, meetLink) {
@@ -1123,7 +1196,7 @@ const reportFileName = (review, client, internal) => `${internal ? "Review-Notes
 /* =====================================================================
    10. ROUTER + SHELL
    ===================================================================== */
-const ui = { q: "", page: 1, due: "all", branch: "", rm: "", tab: "", step: "", upl: null, meetFilter: "upcoming", busy: false };
+const ui = { q: "", page: 1, due: "all", branch: "", rm: "", mrm: "", srm: "", aum: "", scope: "", sort: { k: "name", dir: "asc" }, tab: "", step: "", upl: null, meetFilter: "upcoming", busy: false };
 function route() { const p = (location.hash.replace(/^#\/?/, "") || "dashboard").split("/"); return { page: p[0], id: p[1], sub: p[2] }; }
 function go(h) { if (location.hash === h) render(); else location.hash = h; }
 window.addEventListener("hashchange", () => { ui.upl = null; ui.step = ""; ui.tab = ""; render(); window.scrollTo(0, 0); });
@@ -1184,7 +1257,7 @@ function viewAuth() {
    ===================================================================== */
 function myMeetings() { return D.meetings.slice().sort((a, b) => String(a.whenIso).localeCompare(String(b.whenIso))); }
 function viewDashboard() {
-  const clients = D.clients, t = todayIso();
+  const clients = myClients(), t = todayIso();
   const dues = clients.map((c) => ({ c, d: dueStatus(c) }));
   const overdue = dues.filter((x) => x.d.key === "Overdue" || x.d.key === "Due"), soon = dues.filter((x) => x.d.key === "Soon");
   const upcoming = myMeetings().filter((m) => ["Invited", "Confirmed", "RescheduleRequested"].includes(m.status) && m.whenIso >= new Date(Date.now() - 2 * 3600e3).toISOString());
@@ -1194,7 +1267,7 @@ function viewDashboard() {
   const needs = D.meetings.filter((m) => m.status === "RescheduleRequested" || (m.status === "Cancelled" && !m.cancelHandled));
   const kpi = (n, l, to) => `<div class="kpi ${to ? "click" : ""}" ${to ? `data-act="nav" data-to="${to}"` : ""}><div class="n">${n}</div><div class="l">${l}</div></div>`;
   return `<div class="stack"><div class="row between"><div><h1>Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 17 ? "afternoon" : "evening"}, ${esc(me().name.split(" ")[0])}</h1>
-    <div class="muted small">${isAdmin() ? "Admin view — all branches and RMs" : "Your clients only"} · ${clients.length.toLocaleString("en-IN")} clients</div></div>
+    <div class="muted small">${isAdmin() ? "Admin view — all branches and RMs" : "Your clients"} · ${clients.length.toLocaleString("en-IN")} clients · AUM ${inr(clients.reduce((a, c) => a + (Number(c.aum) || 0), 0))}</div></div>
     <div class="row"><button class="btn out" data-act="nav" data-to="#/clients">Find client</button><button class="btn" data-act="schedule-open">＋ Schedule meeting</button></div></div>
     <div class="kpis">${kpi(clients.length.toLocaleString("en-IN"), "Clients", "#/clients")}${kpi(overdue.length, "Reviews overdue / never", "#/clients?due=overdue")}${kpi(soon.length, "Due in 30 days", "#/clients?due=soon")}
     ${kpi(today.length, "Meetings today", "#/meetings")}${kpi(upcoming.length, "Upcoming meetings", "#/meetings")}${kpi(inProgress.length, "Reviews in progress", "#/reviews")}${kpi(doneMonth.length, "Completed this month", "#/reviews")}</div>
@@ -1207,30 +1280,51 @@ function viewDashboard() {
 /* =====================================================================
    12. CLIENTS
    ===================================================================== */
+const AUM_BANDS = [["", "All AUM"], ["0-0", "No AUM"], ["1-100000", "Up to ₹1 L"], ["100000-500000", "₹1 L – 5 L"], ["500000-2500000", "₹5 L – 25 L"], ["2500000-10000000", "₹25 L – 1 Cr"], ["10000000-", "Above ₹1 Cr"]];
+const CLIENT_COLS = [["name", "Client"], ["familyHead", "Family head"], ["branch", "Branch"], ["rmName", "RM"], ["serviceRmName", "Service RM"], ["aum", "AUM", "n"], ["riskProfile", "Risk profile"], ["lastReviewDate", "Last review"], ["due", "Status"]];
+const clientScope = () => (isAdmin() ? "all" : ui.scope || "mine");
+function clientSortVal(c, k) { if (k === "aum") return Number(c.aum) || 0; if (k === "due") return dueStatus(c).next || "9999"; if (k === "lastReviewDate") return c.lastReviewDate || ""; return String(c[k] || "").toLowerCase(); }
 function filteredClients() {
-  const q = ui.q.trim().toLowerCase();
-  return D.clients.filter((c) => {
+  const q = ui.q.trim().toLowerCase(), scope = clientScope();
+  const [lo, hi] = ui.aum ? ui.aum.split("-").map((x) => (x === "" ? null : Number(x))) : [null, null];
+  const list = D.clients.filter((c) => {
+    if (scope === "mine" && !ownsClient(c)) return false;
     if (q && !`${c.name} ${c.pan} ${c.mobile} ${c.iwellCode} ${c.email} ${c.familyHead}`.toLowerCase().includes(q)) return false;
     if (ui.branch && c.branch !== ui.branch) return false;
+    if (ui.mrm && (c.rmName || "") !== ui.mrm) return false;
+    if (ui.srm && (ui.srm === "__none" ? c.serviceRmName : (c.serviceRmName || "") !== ui.srm)) return false;
+    if (ui.aum) { const a = Number(c.aum) || 0; if (lo !== null && a < lo) return false; if (hi !== null && a > hi) return false; }
     if (ui.rm && !(c.ownerUids || []).includes(ui.rm) && !(ui.rm === "__none" && !(c.ownerUids || []).length)) return false;
     if (ui.due !== "all") { const k = dueStatus(c).key; if (ui.due === "overdue" && !(k === "Overdue" || k === "Due")) return false; if (ui.due === "soon" && k !== "Soon") return false; }
     return true;
-  }).sort((a, b) => a.name.localeCompare(b.name));
+  });
+  const { k, dir } = ui.sort, sg = dir === "desc" ? -1 : 1;
+  return list.sort((a, b) => { const x = clientSortVal(a, k), y = clientSortVal(b, k); return (x < y ? -1 : x > y ? 1 : 0) * sg || String(a.name).localeCompare(String(b.name)); });
 }
 function viewClients() {
   const qs = new URLSearchParams(location.hash.split("?")[1] || ""); if (qs.get("due")) ui.due = qs.get("due");
-  const list = filteredClients(), per = 50, pages = Math.max(1, Math.ceil(list.length / per)); ui.page = Math.min(ui.page, pages);
+  const scope = clientScope(), list = filteredClients(), per = 50, pages = Math.max(1, Math.ceil(list.length / per)); ui.page = Math.min(ui.page, pages);
   const rows = list.slice((ui.page - 1) * per, ui.page * per);
-  const branches = isAdmin() ? uniq(D.clients.map((c) => c.branch).filter(Boolean)).sort() : [];
-  return `<div class="stack"><div class="row between"><h1>Clients</h1><div class="muted small">${list.length.toLocaleString("en-IN")} of ${D.clients.length.toLocaleString("en-IN")}</div></div>
-  <div class="row"><input class="i search" id="cq" placeholder="Search name, PAN, mobile, IWELL code…" value="${esc(ui.q)}" style="max-width:360px">
-    <select class="i" id="cdue" style="max-width:180px">${[["all", "All"], ["overdue", "Overdue / never"], ["soon", "Due in 30 days"]].map(([v, l]) => `<option value="${v}" ${ui.due === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-    ${isAdmin() ? `<select class="i" id="cbranch" style="max-width:220px"><option value="">All branches</option>${branches.map((b) => `<option ${ui.branch === b ? "selected" : ""}>${esc(b)}</option>`).join("")}</select>
-    <select class="i" id="crm" style="max-width:200px"><option value="">All RMs</option><option value="__none" ${ui.rm === "__none" ? "selected" : ""}>Unassigned</option>${rdUsers().map((u) => `<option value="${u.id}" ${ui.rm === u.id ? "selected" : ""}>${esc(u.name || u.email)}</option>`).join("")}</select>` : ""}</div>
-  <div class="card scroll"><table class="t"><thead><tr><th>Client</th><th>Family head</th><th>Branch / RM</th><th>Risk profile</th><th>Last review</th><th>Status</th><th></th></tr></thead><tbody>
-  ${rows.map((c) => { const d = dueStatus(c); return `<tr class="listrow" data-act="nav" data-to="#/client/${c.id}"><td><b>${esc(c.name)}</b><div class="tiny muted">${esc(c.pan)} · ${esc(c.mobile || "")}</div></td><td class="small">${esc(c.familyHead || "—")}</td><td class="small">${esc(c.branch || "—")}<div class="tiny muted">${esc(c.rmName || "")}</div></td>
-    <td class="small">${c.riskProfile && c.riskProfile !== "Not set" ? esc(c.riskProfile) : `<span class="muted">Not set</span>`}</td><td class="small">${fmtDate(c.lastReviewDate)}<div class="tiny muted">${FREQS[c.reviewFrequency || "Y"]}</div></td><td>${pill(d.key, d.label)}</td>
-    <td class="n nowrap"><button class="btn sm out" data-act="schedule-open" data-client="${c.id}">Schedule</button></td></tr>`; }).join("") || `<tr><td colspan="7" class="muted">No clients match.${!D.clients.length ? (isAdmin() ? " Import the client master in Admin." : " Ask your admin to assign clients to you (Admin → RM mapping).") : ""}</td></tr>`}</tbody></table></div>
+  const base = scope === "mine" ? myClients() : D.clients, vals = (k) => uniq(base.map((c) => c[k]).filter(Boolean)).sort();
+  const opt = (arr, cur, all) => `<option value="">${all}</option>` + arr.map((v) => `<option ${cur === v ? "selected" : ""}>${esc(v)}</option>`).join("");
+  const aum = list.reduce((a, c) => a + (Number(c.aum) || 0), 0);
+  const th = ([k, l, cls]) => `<th class="sorth ${cls || ""}" data-act="sort" data-k="${k}">${l}<span class="ar">${ui.sort.k === k ? (ui.sort.dir === "asc" ? " ▲" : " ▼") : " ↕"}</span></th>`;
+  const filtersOn = ui.q || ui.due !== "all" || ui.branch || ui.mrm || ui.srm || ui.aum || ui.rm;
+  return `<div class="stack"><div class="row between"><div class="row"><h1>Clients</h1>
+    ${isAdmin() ? "" : `<div class="tabs"><button class="${scope === "mine" ? "on" : ""}" data-act="scope" data-s="mine">My clients</button><button class="${scope === "all" ? "on" : ""}" data-act="scope" data-s="all">All clients</button></div>`}</div>
+    <div class="muted small">${list.length.toLocaleString("en-IN")} of ${base.length.toLocaleString("en-IN")} · AUM <b>${inr(aum)}</b>${settings.lastAumImport ? ` <span class="tiny">(as on ${fmtDate(settings.lastAumImport)})</span>` : ""}</div></div>
+  <div class="row" style="flex-wrap:wrap"><input class="i search" id="cq" placeholder="Search name, PAN, mobile, IWELL code…" value="${esc(ui.q)}" style="max-width:300px">
+    <select class="i" id="cdue" style="max-width:170px">${[["all", "All due status"], ["overdue", "Overdue / never"], ["soon", "Due in 30 days"]].map(([v, l]) => `<option value="${v}" ${ui.due === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <select class="i" id="caum" style="max-width:160px">${AUM_BANDS.map(([v, l]) => `<option value="${v}" ${ui.aum === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <select class="i" id="csrm" style="max-width:190px">${opt(vals("serviceRmName"), ui.srm, "All Service RMs")}<option value="__none" ${ui.srm === "__none" ? "selected" : ""}>No Service RM</option></select>
+    <select class="i" id="cmrm" style="max-width:190px">${opt(vals("rmName"), ui.mrm, "All RMs")}</select>
+    <select class="i" id="cbranch" style="max-width:190px">${opt(vals("branch"), ui.branch, "All branches")}</select>
+    ${isAdmin() ? `<select class="i" id="crm" style="max-width:190px"><option value="">All desk users</option><option value="__none" ${ui.rm === "__none" ? "selected" : ""}>Unassigned</option>${rdUsers().map((u) => `<option value="${u.id}" ${ui.rm === u.id ? "selected" : ""}>${esc(u.name || u.email)}</option>`).join("")}</select>` : ""}
+    ${filtersOn ? `<button class="btn ghost sm" data-act="clear-filters">✕ Clear</button>` : ""}</div>
+  <div class="card scroll"><table class="t"><thead><tr>${CLIENT_COLS.map(th).join("")}<th></th></tr></thead><tbody>
+  ${rows.map((c) => { const d = dueStatus(c); return `<tr class="listrow" data-act="nav" data-to="#/client/${c.id}"><td><b>${esc(c.name)}</b><div class="tiny muted">${esc(c.pan)} · ${esc(c.mobile || "")}</div></td><td class="small">${esc(c.familyHead || "—")}</td><td class="small">${esc(c.branch || "—")}</td><td class="small">${esc(c.rmName || "—")}</td><td class="small">${esc(c.serviceRmName || "—")}</td>
+    <td class="n small nowrap">${c.aum ? inr(c.aum) : `<span class="muted">—</span>`}</td><td class="small">${c.riskProfile && c.riskProfile !== "Not set" ? esc(c.riskProfile) : `<span class="muted">Not set</span>`}</td><td class="small">${fmtDate(c.lastReviewDate)}<div class="tiny muted">${FREQS[c.reviewFrequency || "Y"]}</div></td><td>${pill(d.key, d.label)}</td>
+    <td class="n nowrap"><button class="btn sm out" data-act="schedule-open" data-client="${c.id}">Schedule</button></td></tr>`; }).join("") || `<tr><td colspan="10" class="muted">No clients match.${!D.clients.length ? (isAdmin() ? " Import the client master in Admin." : " Ask your admin to import the client master.") : scope === "mine" && !myClients().length ? " No clients are mapped to you yet — switch to “All clients” to schedule, or ask your admin (Admin → RM mapping)." : ""}</td></tr>`}</tbody></table></div>
   <div class="pager"><button class="btn out sm" data-act="page" data-d="-1" ${ui.page <= 1 ? "disabled" : ""}>‹ Prev</button><span class="small">Page ${ui.page} / ${pages}</span><button class="btn out sm" data-act="page" data-d="1" ${ui.page >= pages ? "disabled" : ""}>Next ›</button></div></div>`;
 }
 function rdUsers() { return D.users.filter((u) => u.role === "admin" || u.canReviewDesk === true).sort((a, b) => String(a.name || a.email).localeCompare(String(b.name || b.email))); }
@@ -1243,9 +1337,10 @@ function viewClient(id) {
   const mts = D.meetings.filter((m) => m.clientId === id).sort((a, b) => String(b.whenIso).localeCompare(String(a.whenIso)));
   const info = (l, v) => `<div><div class="tiny muted">${l}</div><div class="small">${v || "—"}</div></div>`;
   return `<a class="back" href="#/clients">← Clients</a><div class="stack">
-  <div class="row between"><div><div class="row"><h1>${esc(c.name)}</h1>${pill(d.key, d.label)}</div><div class="muted small">${esc(c.pan)} · IWELL ${esc(c.iwellCode || "—")} · ${esc(c.branch || "")} · RM ${esc(c.rmName || "—")}</div></div>
+  <div class="row between"><div><div class="row"><h1>${esc(c.name)}</h1>${pill(d.key, d.label)}</div><div class="muted small">${esc(c.pan)} · IWELL ${esc(c.iwellCode || "—")} · ${esc(c.branch || "")} · RM ${esc(c.rmName || "—")} · Service RM ${esc(c.serviceRmName || "—")}</div></div>
     <div class="row"><button class="btn out" data-act="schedule-open" data-client="${c.id}">📅 Schedule meeting</button><button class="btn" data-act="start-review" data-client="${c.id}">＋ Start review</button></div></div>
   <div class="twocol"><div class="card"><div class="hd"><h2>Profile</h2><div class="tiny muted">From the client master (updated by admin import)</div></div><div class="bd grid" style="grid-template-columns:repeat(3,1fr);gap:12px">
+    ${info("AUM", c.aum ? `<b>${inr(c.aum)}</b> <span class="tiny muted">${c.aumAsOn ? "as on " + fmtDate(c.aumAsOn) : ""}</span>` : "—")}${info("Service RM", esc(c.serviceRmName))}${info("IWELL code", esc(c.iwellCode))}
     ${info("Mobile", esc(c.mobile))}${info("Email", esc(c.email))}${info("Age", ageFrom(c.dob) ?? "—")}${info("Family head", esc(c.familyHead))}${info("Investing since", fmtDate(c.firstInvestmentDate))}${info("Occupation", esc(c.occupation))}
     ${info("Target equity / debt", c.targetEquity != null || c.targetDebt != null ? `${c.targetEquity ?? "—"}% / ${c.targetDebt ?? "—"}%` : "—")}${info("Target SIP", c.targetSip ? inr(c.targetSip) : "—")}${info("City", esc([c.city, c.state].filter(Boolean).join(", ")))}</div></div>
   <div class="card"><div class="hd"><h2>Review settings</h2></div><div class="bd"><form data-form="client-review" class="form">
@@ -1254,9 +1349,9 @@ function viewClient(id) {
     <div><label class="f">Last review date</label><input class="i" type="date" name="lastReviewDate" value="${esc(c.lastReviewDate || "")}"></div>
     <div><label class="f">Next review</label><input class="i" value="${d.next ? fmtDate(d.next) : "Not scheduled"}" disabled></div>
     <div class="full"><label class="f">Notes about client (internal)</label><textarea class="i" name="notes" rows="2" maxlength="1000">${esc(c.notes || "")}</textarea></div>
-    <div class="full"><button class="btn">Save</button></div></form></div></div></div>
-  <div class="card"><div class="hd row between"><div><h2>Other investments (entered manually)</h2><div class="muted small">FDs, bonds, insurance, property, outside funds — included in the AI review</div></div><button class="btn out sm" data-act="asset-add" data-client="${c.id}">＋ Add</button></div><div class="bd">
-    ${(c.otherAssets || []).length ? `<table class="t"><thead><tr><th>Type</th><th>Description</th><th class="n">Value</th><th>Notes</th><th></th></tr></thead><tbody>${c.otherAssets.map((a, i) => `<tr><td>${esc(a.type)}</td><td>${esc(a.name)}</td><td class="n">${inr(a.value)}</td><td class="small">${esc(a.notes || "")}</td><td class="n"><button class="btn ghost sm" data-act="asset-del" data-client="${c.id}" data-i="${i}">🗑</button></td></tr>`).join("")}</tbody></table>` : `<div class="muted small">None added.</div>`}</div></div>
+    <div class="full">${ownsClient(c) ? `<button class="btn">Save</button>` : `<div class="muted small">Assigned to ${esc(c.serviceRmName || c.rmName || "another RM")} — you can schedule meetings; only their RM or an admin can change these.</div>`}</div></form></div></div></div>
+  <div class="card"><div class="hd row between"><div><h2>Other investments (entered manually)</h2><div class="muted small">FDs, bonds, insurance, property, outside funds — included in the AI review</div></div>${ownsClient(c) ? `<button class="btn out sm" data-act="asset-add" data-client="${c.id}">＋ Add</button>` : ""}</div><div class="bd">
+    ${(c.otherAssets || []).length ? `<table class="t"><thead><tr><th>Type</th><th>Description</th><th class="n">Value</th><th>Notes</th><th></th></tr></thead><tbody>${c.otherAssets.map((a, i) => `<tr><td>${esc(a.type)}</td><td>${esc(a.name)}</td><td class="n">${inr(a.value)}</td><td class="small">${esc(a.notes || "")}</td><td class="n">${ownsClient(c) ? `<button class="btn ghost sm" data-act="asset-del" data-client="${c.id}" data-i="${i}">🗑</button>` : ""}</td></tr>`).join("")}</tbody></table>` : `<div class="muted small">None added.</div>`}</div></div>
   ${fam.length > 1 ? `<div class="card"><div class="hd"><h2>Family (${fam.length})</h2></div><div class="bd">${fam.map((f) => `<a class="chip" href="#/client/${f.id}">${esc(f.name)}${f.id === c.id ? " (this)" : ""}</a>`).join("")}</div></div>` : ""}
   <div class="twocol"><div class="card"><div class="hd"><h2>Reviews</h2></div><div class="bd">${reviewTable(revs)}</div></div>
   <div class="card"><div class="hd"><h2>Meetings</h2></div><div class="bd">${meetingTable(mts, false)}</div></div></div></div>`;
@@ -1266,21 +1361,26 @@ const notFound = () => `<div class="center" style="min-height:50vh"><div style="
 /* =====================================================================
    13. MEETINGS (Google Calendar + Meet; client page = meet.html)
    ===================================================================== */
+const OPEN_MT = ["Invited", "Confirmed", "RescheduleRequested"];
+const mtLabel = (s) => ({ Invited: "Awaiting confirmation", RescheduleRequested: "Reschedule asked" }[s] || s);
 function meetingTable(list, showClient = true) {
   if (!list.length) return `<div class="muted small">No meetings.</div>`;
-  return `<div class="scroll"><table class="t"><thead><tr>${showClient ? "<th>Client</th>" : ""}<th>When</th><th>Status</th><th></th></tr></thead><tbody>${list.map((m) => { const c = clientById(m.clientId);
-    return `<tr>${showClient ? `<td><a href="#/client/${m.clientId}"><b>${esc(c?.name || m.clientName || "Client")}</b></a><div class="tiny muted">${esc(userName(m.createdByUid))}</div></td>` : ""}<td class="small nowrap">${fmtDT(m.whenIso)}${m.status === "RescheduleRequested" ? `<div class="tiny" style="color:#3730a3">Asked: ${fmtDT(m.requestedWhen)}</div>` : ""}</td>
-    <td>${pill(m.status, m.status === "RescheduleRequested" ? "Reschedule asked" : m.status)}</td><td class="n nowrap">${meetingActions(m)}</td></tr>`; }).join("")}</tbody></table></div>`;
+  return `<div class="scroll"><table class="t sortable"><thead><tr>${showClient ? "<th>Client</th>" : ""}<th>When</th><th>Status</th><th>By</th><th></th></tr></thead><tbody>${list.map((m) => { const c = clientById(m.clientId);
+    return `<tr>${showClient ? `<td><a href="#/client/${m.clientId}"><b>${esc(c?.name || m.clientName || "Client")}</b></a></td>` : ""}<td class="small nowrap" data-v="${esc(m.whenIso)}">${fmtDT(m.whenIso)}${m.status === "RescheduleRequested" ? `<div class="tiny" style="color:#3730a3">Asked: ${fmtDT(m.requestedWhen)}</div>` : ""}</td>
+    <td>${pill(m.status, mtLabel(m.status))}${m.status === "Invited" && m.inviteSent === false ? `<div class="tiny" style="color:#a12626">Invite not sent</div>` : ""}${m.status === "Confirmed" && !m.meetLink ? `<div class="tiny" style="color:#a16207">Join link pending</div>` : ""}</td>
+    <td class="small">${esc(m.createdByName || userName(m.createdByUid))}</td><td class="n nowrap">${meetingActions(m)}</td></tr>`; }).join("")}</tbody></table></div>`;
 }
 function meetingActions(m) {
-  const b = [];
-  if (m.meetLink && !["Cancelled", "Done", "Missed"].includes(m.status)) b.push(`<a class="btn sm" href="${esc(m.meetLink)}" target="_blank" rel="noopener">▶ Join</a>`);
-  if (m.status === "RescheduleRequested") b.push(`<button class="btn sm" data-act="mt-accept" data-id="${m.id}">Accept new time</button>`);
-  if (m.status === "Cancelled" && !m.cancelHandled) b.push(`<button class="btn sm out" data-act="mt-ack-cancel" data-id="${m.id}">Acknowledge</button>`);
-  if (["Invited", "Confirmed", "RescheduleRequested"].includes(m.status)) { b.push(`<button class="btn sm out" data-act="mt-move" data-id="${m.id}">Reschedule</button>`); b.push(`<button class="btn sm out" data-act="mt-outcome" data-id="${m.id}">Outcome</button>`); b.push(`<button class="btn sm ghost" data-act="mt-cancel" data-id="${m.id}" title="Cancel meeting">✕</button>`); }
+  const b = [], id = `data-id="${m.id}"`;
+  if (m.status === "Confirmed" && m.meetLink) b.push(`<a class="btn sm" href="${esc(m.meetLink)}" target="_blank" rel="noopener">▶ Join</a>`, `<button class="btn sm ghost" data-act="mt-link" data-resend="1" ${id} title="Email the join link to the client again">✉</button>`);
+  if (m.status === "Confirmed" && !m.meetLink) b.push(`<button class="btn sm" data-act="mt-link" ${id}>Send join link</button>`);
+  if (m.status === "Invited") b.push(m.inviteSent === false ? `<button class="btn sm" data-act="mt-resend" ${id}>Send invite</button>` : `<button class="btn sm ghost" data-act="mt-resend" ${id} title="Send the invite email again">✉ Resend</button>`);
+  if (m.status === "RescheduleRequested") b.push(`<button class="btn sm" data-act="mt-accept" ${id}>Accept new time</button>`);
+  if (m.status === "Cancelled" && !m.cancelHandled) b.push(`<button class="btn sm out" data-act="mt-ack-cancel" ${id}>Acknowledge</button>`);
+  if (OPEN_MT.includes(m.status)) b.push(`<button class="btn sm out" data-act="mt-move" ${id}>Reschedule</button>`, `<button class="btn sm out" data-act="mt-outcome" ${id}>Outcome</button>`, `<button class="btn sm ghost" data-act="mt-cancel" ${id} title="Cancel meeting (client is emailed)">✕</button>`, `<button class="btn sm ghost" data-act="mt-remove" ${id} title="Remove duplicate — no email to client">🗑</button>`);
   if (m.status === "Done" && !m.reviewId) b.push(`<button class="btn sm out" data-act="start-review" data-client="${m.clientId}" data-meeting="${m.id}">Start review</button>`);
   if (m.reviewId) b.push(`<a class="btn sm out" href="#/review/${m.reviewId}">Review</a>`);
-  if (["Done", "Missed"].includes(m.status) && (m.feedback || m.nextAction)) b.push(`<button class="btn sm ghost" data-act="mt-outcome" data-id="${m.id}">Notes</button>`);
+  if (["Done", "Missed"].includes(m.status) && (m.feedback || m.nextAction)) b.push(`<button class="btn sm ghost" data-act="mt-outcome" ${id}>Notes</button>`);
   return b.join(" ");
 }
 function viewMeetings() {
@@ -1298,14 +1398,22 @@ function viewMeetings() {
 let invitesCheckedAt = 0;
 async function refreshInvites(force) {
   if (!force && Date.now() - invitesCheckedAt < 60000) return; invitesCheckedAt = Date.now();
-  const open = D.meetings.filter((m) => m.token && ["Invited", "Confirmed"].includes(m.status) && m.whenIso > new Date(Date.now() - 86400e3).toISOString());
+  const cut = new Date(Date.now() - 86400e3).toISOString();
+  const open = D.meetings.filter((m) => m.token && OPEN_MT.includes(m.status) && m.whenIso > cut);
   let changed = 0;
   await Promise.all(open.map(async (m) => {
     try {
       const d = await C.invites().doc(m.token).get(); if (!d.exists) return; const inv = d.data();
-      if (inv.status === "Confirmed" && m.status === "Invited") { await saveMeeting(m, { status: "Confirmed", clientActionAt: inv.clientActionAt || nowIso() }); changed++; }
-      else if (inv.status === "RescheduleRequested" && inv.requestedWhen && inv.requestedWhen !== m.requestedWhen) { await saveMeeting(m, { status: "RescheduleRequested", requestedWhen: inv.requestedWhen, clientNote: inv.clientNote || "" }); changed++; }
-      else if (inv.status === "Cancelled" && m.status !== "Cancelled") { await saveMeeting(m, { status: "Cancelled", cancelHandled: false, clientNote: inv.clientNote || "" }); changed++; }
+      if (inv.status === "Confirmed") {
+        const patch = {};
+        if (m.status !== "Confirmed") Object.assign(patch, { status: "Confirmed", whenIso: inv.whenIso || m.whenIso, requestedWhen: "", clientActionAt: inv.clientActionAt || nowIso() });
+        if (inv.meetLink && inv.meetLink !== m.meetLink) patch.meetLink = inv.meetLink;
+        if (Object.keys(patch).length) { await saveMeeting(m, patch); changed++; }
+        // client confirmed but the link wasn't created from their page → create it now (one email, no duplicates)
+        if (!m.meetLink && serviceReady() && m.whenIso > nowIso()) { try { await ensureLink(m); changed++; } catch {} }
+      } else if (inv.status === "RescheduleRequested" && inv.requestedWhen && (m.status !== "RescheduleRequested" || inv.requestedWhen !== m.requestedWhen)) {
+        await saveMeeting(m, { status: "RescheduleRequested", requestedWhen: inv.requestedWhen, clientNote: inv.clientNote || "" }); changed++;
+      } else if (inv.status === "Cancelled" && m.status !== "Cancelled") { await saveMeeting(m, { status: "Cancelled", cancelHandled: false, clientNote: inv.clientNote || "" }); changed++; }
     } catch {}
   }));
   if (changed) { toast(`${changed} client response(s) received.`); const r = route(); if (["meetings", "dashboard"].includes(r.page)) { $("#app").innerHTML = (r.page === "meetings" ? viewMeetings : viewDashboard)(); } }
@@ -1327,34 +1435,70 @@ function scheduleModal(clientId, meetingId) {
     <div><label class="f">Client email</label><input class="i" type="email" name="email" value="${esc(c?.email || "")}" placeholder="client@email.com"></div></div>
     ${m ? "" : `<label class="row small"><input type="radio" name="mode" value="invite" checked> Send invite — client confirms or picks another time (recommended)</label><label class="row small"><input type="radio" name="mode" value="book"> Book directly — already agreed with client</label>`}
     <label class="row small"><input type="checkbox" name="wa" ${settings.aisensyCampaign ? "checked" : ""}> Also send on WhatsApp ${settings.aisensyCampaign ? "(AiSensy)" : "(opens WhatsApp)"}</label>
-    <div class="tiny muted">Sent from ${esc(settings.senderMailbox)}: calendar invite with a video link to the client and to you (${esc(me().email)}); anyone with the link can join — no Google account needed.</div>
+    <div class="tiny muted">${m && m.status !== "Invited" ? `The client gets one email with the new time and the joining link (from ${esc(settings.senderMailbox)}).` : `Invite goes from ${esc(settings.senderMailbox)} with Confirm / Change-time buttons. The video joining link is emailed only after the client confirms (you are copied), plus a reminder 15 minutes before. No Google account needed.`}</div>
     <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-act="close-modal">Cancel</button><button class="btn">${m ? "Move meeting" : "Schedule"}</button></div></form>`);
 }
 function inviteDoc(m, c) {
-  return { meetingId: m.id, clientFirstName: cap(String(c.name).split(" ")[0]), clientName: cap(c.name), whenIso: m.whenIso, minutes: m.minutes, status: m.status, meetLink: m.meetLink || "",
-    rmName: me().name, rmEmail: me().email, firmName: settings.firmName, regLine: settings.regLine, logoUrl: settings.logoUrl, whatsappNumber: settings.whatsappNumber,
+  return { meetingId: m.id, clientFirstName: cap(String(c.name).split(" ")[0]), clientName: cap(c.name), clientEmail: m.clientEmail || c.email || "", clientEmail2: c.email2 || "", clientMobile: c.mobile || "",
+    whenIso: m.whenIso, minutes: m.minutes, status: m.status, meetLink: m.meetLink || "",
+    rmName: m.createdByName || me().name, rmEmail: m.createdByEmail || me().email, firmName: settings.firmName, regLine: settings.regLine, logoUrl: settings.logoUrl, whatsappNumber: settings.whatsappNumber,
+    supportEmail: settings.supportEmail || "", supportPhone: settings.supportPhone || "", pageUrl: `${meetPageBase()}?t=${m.token}`, serviceUrl: settings.serviceUrl || "",
     brandPrimary: settings.brandPrimary, brandAccent: settings.brandAccent, workStart: Number(settings.workStart || 10), workEnd: Number(settings.workEnd || 18),
     ownerUids: m.ownerUids, updatedAt: TS() };
 }
+// One open meeting per client, visible to every RM (stored on the client record).
+function openMeetingFor(c) {
+  const cut = new Date(Date.now() - 2 * 3600e3).toISOString();
+  const mine = D.meetings.find((m) => m.clientId === c.id && OPEN_MT.includes(m.status) && m.whenIso >= cut);
+  if (mine) return `${c.name} already has a meeting on ${fmtDT(mine.whenIso)} (${mtLabel(mine.status)}). Use Reschedule${mine.status === "Invited" ? " or Resend" : ""} on the Meetings page instead of a new invite.`;
+  const om = c.openMeeting;
+  if (om && OPEN_MT.includes(om.status) && om.whenIso >= cut && om.byUid !== me().uid) return `${c.name} already has a meeting on ${fmtDT(om.whenIso)} scheduled by ${om.byName || "another RM"}. Ask them to reschedule it.`;
+  return "";
+}
+function setOpenMeeting(m) {
+  const c = clientById(m.clientId); if (!c) return;
+  const open = OPEN_MT.includes(m.status);
+  if (!open && c.openMeeting?.meetingId !== m.id) return;
+  saveClient(c, { openMeeting: open ? { meetingId: m.id, whenIso: m.whenIso, status: m.status, byUid: m.createdByUid, byName: m.createdByName || "" } : null }).catch(() => {});
+}
+async function sendInvite(m, c) {
+  const to = m.clientEmail || c.email; if (!to) throw new Error("No client email — add it on the client page, then use Resend.");
+  await gmailSend({ to, cc: [c.email2].filter(Boolean), replyTo: m.createdByEmail || me().email, subject: `${settings.firmName} — Your Portfolio Review on ${fmtDT(m.whenIso)}`, html: inviteEmailHtml(cap(c.name), m.whenIso, m.token) });
+  await saveMeeting(m, { inviteSent: true, inviteSentAt: nowIso() });
+}
+async function ensureLink(m, resend) {
+  const r = await linkCreate(m.token, resend);
+  await saveMeeting(m, { meetLink: r.meetLink, eventId: r.eventId, inviteSent: true, linkSentAt: nowIso() });
+  await C.invites().doc(m.token).set({ meetLink: r.meetLink, updatedAt: TS() }, { merge: true });
+  return r;
+}
+let scheduling = false;
 async function doSchedule(f) {
-  let c = f.clientId ? clientById(f.clientId) : null;
-  if (!c && f.clientSearch) { const pan = String(f.clientSearch).split("|").pop().trim(); c = D.clients.find((x) => x.pan === pan) || D.clients.find((x) => x.name.toLowerCase() === String(f.clientSearch).toLowerCase().trim()); }
-  if (!c) throw new Error("Pick a client from the list.");
-  const whenIso = new Date(`${f.date}T${f.time}:00`).toISOString(), minutes = Number(f.minutes || 30), email = String(f.email || "").trim();
-  if (new Date(whenIso) < new Date()) throw new Error("Pick a future date and time.");
-  if (email && email !== c.email) await saveClient(c, { email });
-  if (!serviceReady()) throw new Error(`The Google service isn't set up yet${isAdmin() ? " — Admin → Settings" : " — ask your admin"}.`);
-  if (f.meetingId) return moveMeeting(meetingById(f.meetingId), whenIso, "Rescheduled by RM");
-  const token = token32(), id = C.meetings().doc().id;
-  const m = { id, clientId: c.id, clientName: c.name, whenIso, minutes, status: f.mode === "book" ? "Confirmed" : "Invited", token, createdByUid: me().uid, createdByEmail: me().email, ownerUids: uniq([...(c.ownerUids || []), me().uid]), createdAt: TS(), mode: f.mode };
-  const ev = await calCreate({ summary: `${settings.firmName} Portfolio Review — ${c.name}`, description: `Portfolio review with ${settings.firmName}.\nRM: ${me().name}\nConfirm / reschedule: ${meetPageBase()}?t=${token}`, startIso: whenIso, minutes, attendees: [email, c.email2, me().email].filter((x, i, a) => x && a.indexOf(x) === i) });
-  Object.assign(m, ev);
-  await C.meetings().doc(id).set(m); m.createdAt = nowIso(); D.meetings.push(m);
-  await C.invites().doc(token).set(inviteDoc(m, c));
-  if (email) await gmailSend({ to: email, cc: [c.email2].filter(Boolean), replyTo: me().email, subject: m.status === "Invited" ? `${settings.firmName} — Your Portfolio Review on ${fmtDT(whenIso)}` : `${settings.firmName} — Review confirmed for ${fmtDT(whenIso)}`, html: m.status === "Invited" ? inviteEmailHtml(cap(c.name), whenIso, token, m.meetLink) : statusEmailHtml(cap(c.name), whenIso, "Confirmed", token, m.meetLink) });
-  if (f.wa) await sendMeetingWhatsApp(c, m);
-  logActivity("reviewdesk_meeting_" + (m.status === "Invited" ? "invite" : "book"), { clientId: c.id, meetingId: id });
-  return m;
+  if (scheduling) throw new Error("Already sending — please wait.");
+  scheduling = true;
+  try {
+    let c = f.clientId ? clientById(f.clientId) : null;
+    if (!c && f.clientSearch) { const pan = String(f.clientSearch).split("|").pop().trim(); c = D.clients.find((x) => x.pan === pan) || D.clients.find((x) => x.name.toLowerCase() === String(f.clientSearch).toLowerCase().trim()); }
+    if (!c) throw new Error("Pick a client from the list.");
+    const whenIso = new Date(`${f.date}T${f.time}:00`).toISOString(), minutes = Number(f.minutes || 30), email = String(f.email || "").trim().toLowerCase();
+    if (new Date(whenIso) < new Date()) throw new Error("Pick a future date and time.");
+    if (!serviceReady()) throw new Error(`The Google service isn't set up yet${isAdmin() ? " — Admin → Settings" : " — ask your admin"}.`);
+    if (f.meetingId) { const m = meetingById(f.meetingId); return moveMeeting(m, whenIso, "Rescheduled by RM", m.status !== "Invited", minutes, email); }
+    const dup = openMeetingFor(c); if (dup) throw new Error(dup);
+    if (!email && !f.wa) throw new Error("Enter the client's email (or tick WhatsApp).");
+    if (email && email !== String(c.email || "").toLowerCase()) await saveClient(c, { email }).catch(() => {});
+    const book = f.mode === "book", token = token32(), id = C.meetings().doc().id;
+    const m = { id, clientId: c.id, clientName: c.name, clientEmail: email, whenIso, minutes, status: book ? "Confirmed" : "Invited", token, meetLink: "", inviteSent: false,
+      createdByUid: me().uid, createdByEmail: me().email, createdByName: me().name, ownerUids: uniq([...(c.ownerUids || []), me().uid]), createdAt: TS(), mode: f.mode };
+    await C.meetings().doc(id).set(m); m.createdAt = nowIso(); D.meetings.push(m);
+    await C.invites().doc(token).set(inviteDoc(m, c));
+    setOpenMeeting(m);
+    if (book) await ensureLink(m);            // one "confirmed" email with the join link + reminder
+    else if (email) await sendInvite(m, c);   // one invite email, no link until the client confirms
+    if (f.wa) { try { await sendMeetingWhatsApp(c, m); if (!email) await saveMeeting(m, { inviteSent: true }); } catch (e) { toast(e.message, true); } }
+    logActivity("reviewdesk_meeting_" + (book ? "book" : "invite"), { clientId: c.id, meetingId: id });
+    return m;
+  } finally { scheduling = false; }
 }
 async function sendMeetingWhatsApp(c, m) {
   const link = `${meetPageBase()}?t=${m.token}`;
@@ -1365,21 +1509,25 @@ async function sendMeetingWhatsApp(c, m) {
   }
   const n = waNumber(c.mobile); window.open(`https://wa.me/${n}?text=${encodeURIComponent(text)}`, "_blank");
 }
-async function moveMeeting(m, whenIso, note) {
-  const c = clientById(m.clientId) || { name: m.clientName, email: "" };
-  if (m.eventId) await calMove(m.eventId, whenIso, m.minutes || 30);
-  await saveMeeting(m, { whenIso, status: "Confirmed", requestedWhen: "", rescheduledAt: nowIso(), note: note || "" });
-  await C.invites().doc(m.token).set({ whenIso, status: "Confirmed", requestedWhen: "", updatedAt: TS() }, { merge: true });
-  if (c.email) await gmailSend({ to: c.email, replyTo: me().email, subject: `${settings.firmName} — Review rescheduled to ${fmtDT(whenIso)}`, html: statusEmailHtml(cap(c.name), whenIso, "Rescheduled", m.token, m.meetLink) });
+async function moveMeeting(m, whenIso, note, confirm = true, minutes, email) {
+  const c = clientById(m.clientId) || { name: m.clientName, email: m.clientEmail };
+  const patch = { whenIso, status: confirm ? "Confirmed" : "Invited", requestedWhen: "", rescheduledAt: nowIso(), note: note || "" };
+  if (minutes) patch.minutes = minutes; if (email) patch.clientEmail = email;
+  await C.invites().doc(m.token).set({ whenIso, minutes: patch.minutes || m.minutes || 30, status: patch.status, requestedWhen: "", clientEmail: patch.clientEmail || m.clientEmail || c.email || "", updatedAt: TS() }, { merge: true });
+  await saveMeeting(m, patch);
+  if (!confirm) await sendInvite(m, c);                  // still unconfirmed → new invite for the new time
+  else if (m.meetLink) { const r = await linkMove(m.token); await saveMeeting(m, { meetLink: r.meetLink, eventId: r.eventId }); await C.invites().doc(m.token).set({ meetLink: r.meetLink }, { merge: true }); }
+  else await ensureLink(m);                              // first confirmation → event + join link email
   logActivity("reviewdesk_meeting_move", { clientId: m.clientId, meetingId: m.id });
 }
-async function cancelMeeting(m, byClient) {
-  const c = clientById(m.clientId) || { name: m.clientName, email: "" };
-  if (m.eventId) await calDelete(m.eventId);
-  await saveMeeting(m, { status: "Cancelled", cancelHandled: true, eventId: "" });
-  await C.invites().doc(m.token).set({ status: "Cancelled", updatedAt: TS() }, { merge: true });
-  if (!byClient && c.email) await gmailSend({ to: c.email, replyTo: me().email, subject: `${settings.firmName} — Review cancelled`, html: statusEmailHtml(cap(c.name), m.whenIso, "Cancelled", m.token, "") });
-  logActivity("reviewdesk_meeting_cancel", { clientId: m.clientId, meetingId: m.id });
+async function cancelMeeting(m, silent, note) {
+  const c = clientById(m.clientId) || { name: m.clientName, email: m.clientEmail };
+  if (serviceReady() && (m.token || m.eventId)) await linkCancel(m.token, m.eventId);
+  await saveMeeting(m, { status: "Cancelled", cancelHandled: true, eventId: "", note: note || m.note || "" });
+  if (m.token) await C.invites().doc(m.token).set({ status: "Cancelled", updatedAt: TS() }, { merge: true });
+  const to = m.clientEmail || c.email;
+  if (!silent && to && m.inviteSent !== false) await gmailSend({ to, replyTo: m.createdByEmail || me().email, subject: `${settings.firmName} — Review cancelled`, html: statusEmailHtml(cap(c.name), m.whenIso, "Cancelled", m.token, "") });
+  logActivity("reviewdesk_meeting_" + (silent ? "remove" : "cancel"), { clientId: m.clientId, meetingId: m.id });
 }
 function outcomeModal(m) {
   openModal(`<h2>Meeting outcome</h2><div class="muted small">${esc(clientById(m.clientId)?.name || m.clientName)} · ${fmtDT(m.whenIso)}</div>
@@ -1395,7 +1543,7 @@ function outcomeModal(m) {
 const STEPS = [["Reports", "1. Reports"], ["Notes", "2. AI notes"], ["Discussion", "3. Team discussion"], ["Call", "4. Client call"], ["Report", "5. Report & send"]];
 function reviewTable(list) {
   if (!list.length) return `<div class="muted small">No reviews yet.</div>`;
-  return `<div class="scroll"><table class="t"><thead><tr><th>Client / family</th><th>Started</th><th>Stage</th><th>RM</th><th></th></tr></thead><tbody>${list.map((r) => `<tr class="listrow" data-act="nav" data-to="#/review/${r.id}"><td><b>${esc(r.familyLabel || clientById(r.clientId)?.name || "Client")}</b></td><td class="small">${fmtDate(r.createdAt)}</td><td>${pill(r.status)}</td><td class="small">${esc(userName(r.createdByUid))}</td><td class="n"><a class="btn sm out" href="#/review/${r.id}">Open</a></td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="scroll"><table class="t sortable"><thead><tr><th>Client / family</th><th>Started</th><th>Stage</th><th>RM</th><th></th></tr></thead><tbody>${list.map((r) => `<tr class="listrow" data-act="nav" data-to="#/review/${r.id}"><td><b>${esc(r.familyLabel || clientById(r.clientId)?.name || "Client")}</b></td><td class="small" data-v="${esc(r.createdAt)}">${fmtDate(r.createdAt)}</td><td>${pill(r.status)}</td><td class="small">${esc(userName(r.createdByUid))}</td><td class="n"><a class="btn sm out" href="#/review/${r.id}">Open</a></td></tr>`).join("")}</tbody></table></div>`;
 }
 function viewReviews() {
   const list = D.reviews.slice().sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
@@ -1545,13 +1693,18 @@ function viewAdmin() {
   let body = "";
   if (tab === "import") body = `<div class="card"><div class="hd"><h2>Import client master</h2><div class="muted small">Upload the Client_Details export (.xlsx / .xls / .csv). Existing clients are updated by IWELL code — no duplicates; risk profile, notes and other investments entered in Review Desk are kept. Only the columns Review Desk needs are stored (no bank, address, nominee or KYC data).</div></div>
     <div class="bd stack"><div class="row"><input type="file" id="master-file" accept=".xlsx,.xls,.csv" class="hide"><button class="btn" data-act="master-pick">⬆ Choose master file</button><span class="small muted">Last import: ${settings.lastMasterImport ? `${fmtDT(settings.lastMasterImport)} by ${esc(settings.lastMasterImportBy || "")} (${(settings.lastMasterRows || 0).toLocaleString("en-IN")} rows)` : "never"}</span></div>
-    <div id="import-status"></div><div class="small muted">${D.clients.length.toLocaleString("en-IN")} clients in Review Desk · ${D.clients.filter((c) => !(c.ownerUids || []).length).length.toLocaleString("en-IN")} not yet assigned to an RM (see RM mapping)</div></div></div>`;
+    <div id="import-status"></div><div class="small muted">${D.clients.length.toLocaleString("en-IN")} clients in Review Desk · ${D.clients.filter((c) => !(c.ownerUids || []).length).length.toLocaleString("en-IN")} not yet assigned to an RM (see RM mapping)</div></div></div>
+    <div class="card"><div class="hd"><h2>Upload AUM</h2><div class="muted small">Any Excel / CSV with a <b>PAN</b> or <b>IWELL CODE</b> column and an <b>AUM</b> column (several rows per client are added up). Upload again any time to refresh. An optional SERVICE RM column updates the Service RM. The master import never changes AUM.</div></div>
+    <div class="bd stack"><div class="row" style="flex-wrap:wrap"><input type="file" id="aum-file" accept=".xlsx,.xls,.csv" class="hide"><button class="btn" data-act="aum-pick">⬆ Choose AUM file</button><button class="btn ghost sm" data-act="aum-template">⬇ Template</button>
+    <label class="row small"><input type="checkbox" id="aum-zero"> Set AUM to 0 for clients not in this file</label></div>
+    <span class="small muted">Last upload: ${settings.lastAumImport ? `${fmtDT(settings.lastAumImport)} by ${esc(settings.lastAumImportBy || "")} (${(settings.lastAumRows || 0).toLocaleString("en-IN")} rows) · Total AUM ${inr(D.clients.reduce((a, c) => a + (Number(c.aum) || 0), 0))}` : "never"}</span>
+    <div id="aum-status"></div></div></div>`;
   else if (tab === "rms") {
     const keys = new Map();
     for (const c of D.clients) for (const [n, code] of [[c.rmName, c.rmCode], [c.serviceRmName, c.serviceRmCode]]) { const k = rmKey(n, code); if (!k) continue; const e = keys.get(k) || { k, name: n, code, count: 0 }; e.count++; keys.set(k, e); }
     const users = rdUsers();
     body = `<div class="card"><div class="hd"><h2>RM mapping</h2><div class="muted small">Link each Relationship Manager / Service RM from the master to their FP portal login. RMs see only the clients mapped to them. Only users with Review Desk access are listed.</div></div><div class="bd">
-    <form data-form="rmmap"><table class="t"><thead><tr><th>Master RM</th><th>Code</th><th class="n">Clients</th><th>FP portal user</th></tr></thead><tbody>${[...keys.values()].sort((a, b) => b.count - a.count).map((e) => `<tr><td>${esc(e.name || "—")}</td><td>${esc(e.code || "")}</td><td class="n">${e.count.toLocaleString("en-IN")}</td><td><select class="i" name="${esc(e.k)}"><option value="">— Admin only —</option>${users.map((u) => `<option value="${u.id}" ${settings.rmMap?.[e.k] === u.id ? "selected" : ""}>${esc(u.name || u.email)} (${esc(u.email || "")})</option>`).join("")}</select></td></tr>`).join("") || `<tr><td colspan="4" class="muted">Import the master first.</td></tr>`}</tbody></table>
+    <form data-form="rmmap"><table class="t sortable"><thead><tr><th>Master RM</th><th>Code</th><th class="n">Clients</th><th>FP portal user</th></tr></thead><tbody>${[...keys.values()].sort((a, b) => b.count - a.count).map((e) => `<tr><td>${esc(e.name || "—")}</td><td>${esc(e.code || "")}</td><td class="n">${e.count.toLocaleString("en-IN")}</td><td><select class="i" name="${esc(e.k)}"><option value="">— Admin only —</option>${users.map((u) => `<option value="${u.id}" ${settings.rmMap?.[e.k] === u.id ? "selected" : ""}>${esc(u.name || u.email)} (${esc(u.email || "")})</option>`).join("")}</select></td></tr>`).join("") || `<tr><td colspan="4" class="muted">Import the master first.</td></tr>`}</tbody></table>
     <div style="margin-top:10px"><button class="btn">Save mapping & apply to clients</button></div></form></div></div>`;
   } else if (tab === "settings") {
     const s = settings;
@@ -1637,15 +1790,23 @@ const actions = {
   },
   "resend-otp": () => { setOtpMsg("Sending a new code…"); sendEmailOtp(); },
   page: (el) => { ui.page += Number(el.dataset.d); render(); },
+  sort: (el) => { const k = el.dataset.k; ui.sort = { k, dir: ui.sort.k === k && ui.sort.dir === "asc" ? "desc" : ui.sort.k === k ? "asc" : k === "aum" ? "desc" : "asc" }; ui.page = 1; render(); },
+  scope: (el) => { ui.scope = el.dataset.s; ui.page = 1; ui.mrm = ui.srm = ui.branch = ""; render(); },
+  "clear-filters": () => { Object.assign(ui, { q: "", due: "all", branch: "", mrm: "", srm: "", aum: "", rm: "", page: 1 }); history.replaceState(null, "", "#/clients"); render(); },
+  "aum-pick": () => $("#aum-file").click(),
+  "aum-template": () => aumTemplate(),
   "service-test": (el, e) => { e.preventDefault(); withBusy("Testing the Google service…", async () => { const r = await svc("ping", {}); toast(`Connected — sending as ${r.mailbox}.`); }); },
   // meetings
   "schedule-open": (el, e) => { e.stopPropagation(); scheduleModal(el.dataset.client || ""); },
   "mt-filter": (el) => { ui.meetFilter = el.dataset.f; render(); },
   "invites-refresh": () => withBusy("Checking responses…", () => refreshInvites(true)),
   "mt-move": (el) => { const m = meetingById(el.dataset.id); scheduleModal(m.clientId, m.id); },
-  "mt-accept": (el) => { const m = meetingById(el.dataset.id); withBusy("Updating calendar…", async () => { await moveMeeting(m, m.requestedWhen, "Client requested"); toast("New time confirmed — client notified."); render(); }); },
-  "mt-ack-cancel": (el) => { const m = meetingById(el.dataset.id); withBusy("Removing calendar event…", async () => { if (m.eventId) await calDelete(m.eventId); await saveMeeting(m, { cancelHandled: true, eventId: "" }); render(); }); },
+  "mt-accept": (el) => { const m = meetingById(el.dataset.id); withBusy("Confirming new time…", async () => { await moveMeeting(m, m.requestedWhen, "Client requested", true); toast("New time confirmed — join link emailed to the client."); render(); }); },
+  "mt-ack-cancel": (el) => { const m = meetingById(el.dataset.id); withBusy("Updating…", async () => { if (serviceReady()) await linkCancel(m.token, m.eventId).catch(() => {}); await saveMeeting(m, { cancelHandled: true, eventId: "" }); render(); }); },
   "mt-cancel": (el) => { const m = meetingById(el.dataset.id); if (!confirm("Cancel this meeting? The client will be emailed.")) return; withBusy("Cancelling…", async () => { await cancelMeeting(m); toast("Meeting cancelled."); render(); }); },
+  "mt-remove": (el) => { const m = meetingById(el.dataset.id); if (!confirm("Remove this meeting WITHOUT emailing the client? (Use for duplicates.)")) return; withBusy("Removing…", async () => { await cancelMeeting(m, true, "Removed (duplicate)"); toast("Removed."); render(); }); },
+  "mt-resend": (el) => { const m = meetingById(el.dataset.id), c = clientById(m.clientId) || { name: m.clientName, email: m.clientEmail }; withBusy("Sending invite…", async () => { await sendInvite(m, c); toast("Invite sent."); render(); }); },
+  "mt-link": (el) => { const m = meetingById(el.dataset.id); withBusy("Sending join link…", async () => { await ensureLink(m, !!el.dataset.resend); toast("Join link emailed to the client."); render(); }); },
   "mt-outcome": (el) => outcomeModal(meetingById(el.dataset.id)),
   // clients
   "asset-add": (el) => openModal(`<h2>Add other investment</h2><form data-form="asset" class="stack" style="margin-top:10px"><input type="hidden" name="client" value="${el.dataset.client}">
@@ -1710,6 +1871,15 @@ document.addEventListener("click", (e) => {
   if (el.tagName === "BUTTON" || el.tagName === "A") e.preventDefault();
   fn(el, e);
 });
+// Click any header of a "sortable" table to sort it (clients list sorts on data, see "sort" action).
+document.addEventListener("click", (e) => {
+  const th = e.target.closest("table.sortable th"); if (!th || th.dataset.act) return;
+  const table = th.closest("table"), tb = table.tBodies[0], idx = [...th.parentNode.children].indexOf(th);
+  const dir = th.dataset.dir === "asc" ? "desc" : "asc"; table.querySelectorAll("th").forEach((x) => { delete x.dataset.dir; x.classList.remove("s-asc", "s-desc"); });
+  th.dataset.dir = dir; th.classList.add("s-" + dir);
+  const val = (tr) => { const td = tr.children[idx]; if (!td) return ""; const v = td.dataset.v ?? (td.querySelector("select")?.selectedOptions[0]?.text ?? td.textContent).trim(); const n = Number(String(v).replace(/[₹,%\s]/g, "")); return v !== "" && isFinite(n) ? n : String(v).toLowerCase(); };
+  [...tb.rows].sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * (dir === "asc" ? 1 : -1); }).forEach((r) => tb.appendChild(r));
+});
 document.addEventListener("submit", async (e) => {
   const form = e.target.closest("form[data-form]"); if (!form) return; e.preventDefault();
   const kind = form.dataset.form, f = Object.fromEntries(new FormData(form).entries()); const sub = e.submitter;
@@ -1725,7 +1895,7 @@ document.addEventListener("submit", async (e) => {
     withBusy("Saving…", async () => { await saveClient(c, { otherAssets: a }); closeModal(); render(); });
   } else if (kind === "schedule") {
     f.wa = !!f.wa;
-    withBusy(f.meetingId ? "Moving meeting…" : "Creating calendar event & sending invite…", async () => { await doSchedule(f); closeModal(); toast(f.meetingId ? "Meeting moved — client notified." : "Meeting scheduled — client notified."); render(); });
+    withBusy(f.meetingId ? "Moving meeting…" : f.mode === "book" ? "Booking & sending join link…" : "Sending invite…", async () => { await doSchedule(f); closeModal(); toast(f.meetingId ? "Meeting moved — client notified." : f.mode === "book" ? "Booked — join link emailed to the client." : "Invite sent — join link goes out when the client confirms."); render(); });
   } else if (kind === "outcome") {
     const m = meetingById(f.id), outcome = sub?.value || "Done";
     withBusy("Saving…", async () => { await saveMeeting(m, { status: outcome, feedback: f.feedback, nextAction: f.nextAction, outcomeAt: nowIso() }); logActivity("reviewdesk_meeting_" + outcome.toLowerCase(), { meetingId: m.id, clientId: m.clientId }); closeModal(); render(); });
@@ -1759,6 +1929,23 @@ document.addEventListener("change", (e) => {
   else if (t.id === "cdue") { ui.due = t.value; ui.page = 1; history.replaceState(null, "", "#/clients"); render(); }
   else if (t.id === "cbranch") { ui.branch = t.value; ui.page = 1; render(); }
   else if (t.id === "crm") { ui.rm = t.value; ui.page = 1; render(); }
+  else if (t.id === "cmrm") { ui.mrm = t.value; ui.page = 1; render(); }
+  else if (t.id === "csrm") { ui.srm = t.value; ui.page = 1; render(); }
+  else if (t.id === "caum") { ui.aum = t.value; ui.page = 1; render(); }
+  else if (t.id === "aum-file" && t.files?.[0]) {
+    const file = t.files[0]; t.value = ""; const zero = !!$("#aum-zero")?.checked;
+    (async () => {
+      try {
+        busy(true, "Reading AUM file…");
+        const { rows, aumCol, keyCol } = readAumRows(await file.arrayBuffer()); busy(false);
+        if (!confirm(`${rows.length.toLocaleString("en-IN")} clients found (matching on “${keyCol}”, AUM from “${aumCol}”).${zero ? " Clients not in the file will be set to 0." : ""} Update AUM now?`)) return;
+        busy(true, "Updating AUM…");
+        const r = await importAum(rows, zero, (d, n) => busy(true, `Saving ${d.toLocaleString("en-IN")} / ${n.toLocaleString("en-IN")}…`));
+        busy(false); render();
+        const st = $("#aum-status"); if (st) st.innerHTML = `<div class="alert ${r.unmatched.length ? "warn" : "ok"}">AUM updated for ${r.matched.toLocaleString("en-IN")} clients${r.zeroed ? `, ${r.zeroed} set to 0` : ""}.${r.unmatched.length ? ` ${r.unmatched.length} row(s) not found in the master: ${esc(r.unmatched.slice(0, 15).join(", "))}${r.unmatched.length > 15 ? "…" : ""}` : ""}</div>`;
+      } catch (err) { busy(false); const st = $("#aum-status"); if (st) st.innerHTML = `<div class="alert err">${esc(err.message)}</div>`; else toast(err.message, true); }
+    })();
+  }
   else if (t.id === "rep-file" && t.files?.length) { const fl = [...t.files]; t.value = ""; handleReportFiles(fl); }
   else if (t.id === "master-file" && t.files?.[0]) {
     const file = t.files[0]; t.value = "";
